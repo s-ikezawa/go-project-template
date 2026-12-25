@@ -1,0 +1,23 @@
+amends "hk:/Config.pkl"
+
+// 使うには、クローンするたびに mise exec -- hk install --mise を1度動かす
+hooks {
+  ["pre-commit"] {
+    fix = true
+    // 整形した結果もコミットに入れる
+    stage = true
+    // コミットしない変更を退避し、コミットする内容だけを検査する
+    stash = "git"
+    steps {
+      ["format"] {
+        glob = "**/*.go"
+        fix = "golangci-lint fmt {{files}}"
+      }
+      // glob は付けない。設定だけの変更や、ファイルを消すだけの変更でも、検査が落ちることがある
+      ["lint"] {
+        depends = "format"
+        check = "mise run lint"
+      }
+    }
+  }
+}
