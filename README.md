@@ -33,6 +33,15 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 | `internal/adapter/<名前>/` | HTTPの入り口や、保存先の実装 | `usecase`、`domain`、`internal/gen`、標準ライブラリ、外部のライブラリ |
 | `internal/gen/` | 道具が生成したコード | 標準ライブラリ、外部のライブラリ |
 
+`adapter`の下は、役割ではなく、つなぐ相手の名前で分けます。クリーンアーキテクチャの図との対応は、次のとおりです。
+
+| 見本のフォルダ | 図での呼び名 |
+| --- | --- |
+| `internal/domain` | Entities |
+| `internal/usecase` | Use Cases |
+| `internal/adapter/restapi` | ControllersとPresenters。Goでは`handler`と呼ぶことが多い |
+| `internal/adapter/memory` | Gateways |
+
 ほかの場所にGoのファイルを置いたときと、表にないものをインポートしたときは、`mise run lint`が落ちます。`adapter`どうしもインポートできません。
 
 `adapter`を足すときは、`.go-arch-lint.yml`の`components`と`deps`に、`memory`と同じ形で書き足します。

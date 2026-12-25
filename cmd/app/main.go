@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/s-ikezawa/go-project-template/internal/adapter/httpapi"
 	"github.com/s-ikezawa/go-project-template/internal/adapter/memory"
+	"github.com/s-ikezawa/go-project-template/internal/adapter/restapi"
 	"github.com/s-ikezawa/go-project-template/internal/domain"
 	"github.com/s-ikezawa/go-project-template/internal/usecase"
 )
@@ -61,7 +61,7 @@ func newHandler(logger *slog.Logger) (http.Handler, error) {
 		return nil, fmt.Errorf("sample stock: %w", err)
 	}
 	orders := usecase.NewOrders(memory.NewStore(stock), rand.Text)
-	return httpapi.New(orders, logger), nil
+	return restapi.New(orders, logger), nil
 }
 
 // serve は、ctx が終わるまで要求を受け、受けている分を終わらせてから戻る。

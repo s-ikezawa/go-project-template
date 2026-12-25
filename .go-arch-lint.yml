@@ -26,7 +26,7 @@ components:
   usecase: { in: internal/usecase/** }
   # adapter を足すときは、1つずつここと deps に書く。まとめて internal/adapter/** とすると、
   # adapter どうしのインポートを止められない
-  httpapi: { in: internal/adapter/httpapi/** }
+  restapi: { in: internal/adapter/restapi/** }
   memory: { in: internal/adapter/memory/** }
   # 道具が生成したコード
   gen: { in: internal/gen/** }
@@ -38,7 +38,7 @@ deps:
   domain: { mayDependOn: [domain] }
   usecase: { mayDependOn: [usecase, domain] }
   # ほかの adapter の機能が要るときは、usecase にインターフェースを作り、cmd で組み立てる
-  httpapi: { mayDependOn: [httpapi, usecase, domain, gen], anyVendorDeps: true }
+  restapi: { mayDependOn: [restapi, usecase, domain, gen], anyVendorDeps: true }
   memory: { mayDependOn: [memory, usecase, domain, gen], anyVendorDeps: true }
   gen: { mayDependOn: [gen], anyVendorDeps: true }
   vendor: { anyVendorDeps: true }

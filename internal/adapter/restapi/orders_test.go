@@ -1,4 +1,4 @@
-package httpapi_test
+package restapi_test
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/s-ikezawa/go-project-template/internal/adapter/httpapi"
+	"github.com/s-ikezawa/go-project-template/internal/adapter/restapi"
 	"github.com/s-ikezawa/go-project-template/internal/domain"
 	"github.com/s-ikezawa/go-project-template/internal/usecase"
 )
@@ -26,7 +26,7 @@ func post(t *testing.T, storeErr error, path, body string) *httptest.ResponseRec
 	orders := usecase.NewOrders(failingStore{err: storeErr}, func() string { return "o1" })
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
 	rec := httptest.NewRecorder()
-	httpapi.New(orders, slog.New(slog.DiscardHandler)).ServeHTTP(rec, req)
+	restapi.New(orders, slog.New(slog.DiscardHandler)).ServeHTTP(rec, req)
 	return rec
 }
 

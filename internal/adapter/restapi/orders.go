@@ -1,5 +1,5 @@
-// Package httpapi は、HTTP の要求を usecase の呼び出しに変える。
-package httpapi
+// Package restapi は、HTTP の要求を usecase の呼び出しに変える。
+package restapi
 
 import (
 	"encoding/json"
