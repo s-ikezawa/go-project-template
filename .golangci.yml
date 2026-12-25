@@ -86,6 +86,11 @@ linters:
         # if や for の深い入れ子を止める。早めに return するか、中身を関数に分ける
         - name: max-control-nesting
           arguments: [3]
+        # 引数が多い関数と、戻り値が多い関数を止める。まとめて意味のある型にする
+        - name: argument-limit
+          arguments: [5]
+        - name: function-result-limit
+          arguments: [3]
     gocognit:
       # 10 にすると、二重ループとエラー処理だけの、普通に読める関数まで落ちる
       min-complexity: 15
