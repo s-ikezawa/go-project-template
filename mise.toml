@@ -7,6 +7,7 @@ go = "1.27.5"
 golangci-lint = "2.16.0"
 hk = "2.18.0"
 betterleaks = "2.0.3"
+"github:fe3dback/go-arch-lint" = "1.19.3"
 
 [hooks]
 # クローンしたあとの mise install で、コミット前の検査（hk.pkl）を git に入れる。何度動いても重ならない
@@ -16,7 +17,12 @@ postinstall = "hk install --mise"
 description = "Goのコードを検査する"
 # 設定名の間違いは golangci-lint run では見つからず、検査が黙って効かなくなるので、先に config verify で確かめる。
 # golangci-lint だけでは //nolint などで黙らせられるので、スクリプトも必ず動かす
-run = ["golangci-lint config verify", "scripts/check-forbidden.sh", "scripts/if-go-files.sh golangci-lint run"]
+run = [
+  "golangci-lint config verify",
+  "scripts/check-forbidden.sh",
+  "scripts/if-go-files.sh scripts/check-arch.sh",
+  "scripts/if-go-files.sh golangci-lint run",
+]
 
 [tasks.test]
 description = "Goのテストをすべて動かし直す"

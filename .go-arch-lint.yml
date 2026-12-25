@@ -1,0 +1,44 @@
+# フォルダの構成と、フォルダどうしのインポートの規則。許すものだけを並べ、書いていないものは落ちる。
+#
+#   cmd               起動と部品の組み立て
+#   internal/domain   業務の決まり
+#   internal/usecase  業務の手順。必要な保存先などを、インターフェースで決める
+#   internal/adapter  外とのやりとり。HTTP の入り口や、保存先の実装
+#
+# 「not attached to any component」は、決めていない場所に Go のファイルがあるという意味。上のどれかに移す。
+# 標準ライブラリはここでは止められない。domain と usecase の分は .golangci.yml の depguard で止める
+version: 3
+workdir: .
+allow:
+  depOnAnyVendor: false
+  # main で保存先の実装を usecase に渡すだけで落ちる。部品の組み立てができなくなるので切る
+  deepScan: false
+  # internal/gen と vendor は、ないことが多い。ほかのフォルダの名前を書き間違えたときは、
+  # その中のファイルが「not attached」で落ちる
+  ignoreNotFoundComponents: true
+# 除くのは、名前がこの文字で始まるものすべて。internal/gen を書くと internal/generator まで検査されなくなるので、
+# 生成コードはここに書かず、components に入れる。.claude には、ほかの作業ツリーが入る
+exclude: [.claude]
+excludeFiles: ['/testdata/']
+components:
+  cmd: { in: cmd/** }
+  domain: { in: internal/domain/** }
+  usecase: { in: internal/usecase/** }
+  # adapter を足すときは、1つずつここと deps に書く。まとめて internal/adapter/** とすると、
+  # adapter どうしのインポートを止められない
+  httpapi: { in: internal/adapter/httpapi/** }
+  memory: { in: internal/adapter/memory/** }
+  # 道具が生成したコード
+  gen: { in: internal/gen/** }
+  vendor: { in: vendor/** }
+# 自分の名前も書く。書かないと、同じフォルダの package x_test から x をインポートできない
+deps:
+  cmd: { anyProjectDeps: true, anyVendorDeps: true }
+  # 外部のライブラリも使わない
+  domain: { mayDependOn: [domain] }
+  usecase: { mayDependOn: [usecase, domain] }
+  # ほかの adapter の機能が要るときは、usecase にインターフェースを作り、cmd で組み立てる
+  httpapi: { mayDependOn: [httpapi, usecase, domain, gen], anyVendorDeps: true }
+  memory: { mayDependOn: [memory, usecase, domain, gen], anyVendorDeps: true }
+  gen: { mayDependOn: [gen], anyVendorDeps: true }
+  vendor: { anyVendorDeps: true }
