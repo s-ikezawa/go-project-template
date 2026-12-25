@@ -2,6 +2,8 @@
 
 AIが迷わずに書ける、Goのプロジェクトのテンプレートです。規約を文章で頼む代わりに、守られていないコードを機械が止めます。
 
+このブランチは、クリーンアーキテクチャの構成です。
+
 ## 使い方
 
 [mise](https://mise.jdx.dev/)が必要です。Goやgolangci-lintなどの道具は、miseが決まった版を入れます。テストの`-race`には、Cコンパイラーも要ります（macOSならXcode Command Line Tools）。
@@ -13,13 +15,41 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
    mise install
    ```
 
-3. モジュール名を、自分のリポジトリに変えます。
+3. モジュール名を、自分のリポジトリに変えます。見本のコードのインポートも、いっしょに変わります。
 
    ```sh
-   mise exec -- go mod edit -module github.com/<owner>/<repo>
+   mise exec -- scripts/rename-module.sh github.com/<owner>/<repo>
    ```
 
 2は、クローンするたびに必要です。3は、最初の1回だけです。
+
+## フォルダの構成
+
+| フォルダ | 置くもの | インポートできるもの |
+| --- | --- | --- |
+| `cmd/` | 起動と部品の組み立て | すべて |
+| `internal/domain/` | 業務の決まり | 標準ライブラリの一部 |
+| `internal/usecase/` | 業務の手順。必要な保存先などを、インターフェースで決める | `domain`、標準ライブラリの一部 |
+| `internal/adapter/<名前>/` | HTTPの入り口や、保存先の実装 | `usecase`、`domain`、`internal/gen`、標準ライブラリ、外部のライブラリ |
+| `internal/gen/` | 道具が生成したコード | 標準ライブラリ、外部のライブラリ |
+
+ほかの場所にGoのファイルを置いたときと、表にないものをインポートしたときは、`mise run lint`が落ちます。`adapter`どうしもインポートできません。
+
+`adapter`を足すときは、`.go-arch-lint.yml`の`components`と`deps`に、`memory`と同じ形で書き足します。
+
+規則を緩めると、`testdata/arch`のわざと破ったコードが通るようになり、`mise run lint`が落ちます。
+
+### 見本
+
+注文を作ると在庫を引き当て、取り消すと在庫を戻すAPIが入っています。保存先はメモリだけです。
+
+```sh
+mise exec -- go run ./cmd/app
+curl -X POST localhost:8080/orders -d '{"product_id":"sample","quantity":3}'
+curl -X POST localhost:8080/orders/<id>/cancel
+```
+
+自分の機能を1つ作ったら、見本は消してください。使わなくなった`adapter`は、`.go-arch-lint.yml`からも消します。
 
 ## 検査が動くところ
 
@@ -56,7 +86,8 @@ sqlcやtemplなどの道具が生成したコードは、`internal/gen`の下に
 | ファイル | 内容 |
 | --- | --- |
 | [mise.toml](mise.toml) | 道具の版とコマンド |
-| [.golangci.yml](.golangci.yml) | lintと整形の規則 |
+| [.golangci.yml](.golangci.yml) | lintと整形の規則。`domain`と`usecase`で使える標準ライブラリ |
+| [.go-arch-lint.yml](.go-arch-lint.yml) | フォルダの構成と、フォルダどうしのインポートの規則 |
 | [hk.pkl](hk.pkl) | コミットの前に動かす検査 |
 | [.claude/settings.json](.claude/settings.json) | Claude Codeのフック |
 | [scripts/](scripts/) | 検査とフックのスクリプト |
