@@ -12,7 +12,7 @@ var (
 	ErrAlreadyCanceled = errors.New("order already canceled")
 )
 
-// ErrCorruptedOrder は、保存されていた注文が壊れていることを表す。相手の間違いではない。
+// ErrCorruptedOrder は、注文の番号や単価、保存されていた値が正しくないことを表す。相手の入力の間違いではない。
 var ErrCorruptedOrder = errors.New("corrupted order")
 
 // InvalidOrderError は、注文を受けられない理由を持つ。ErrInvalidOrder として判定できる。
@@ -64,10 +64,10 @@ type Order struct {
 // PlaceOrder は、新しい注文を作る。単価は、注文したときの円の金額で、あとから変わらない。
 func PlaceOrder(id string, item Item, unitPrice int) (Order, error) {
 	if id == "" || item == (Item{}) {
-		return Order{}, invalidOrder("id and item are required")
+		return Order{}, fmt.Errorf("%w: id and item are required", ErrCorruptedOrder)
 	}
 	if unitPrice < 0 {
-		return Order{}, invalidOrder("unit price must not be negative, got %d", unitPrice)
+		return Order{}, fmt.Errorf("%w: unit price must not be negative, got %d", ErrCorruptedOrder, unitPrice)
 	}
 	return Order{id: id, item: item, unitPrice: unitPrice, status: OrderPlaced}, nil
 }

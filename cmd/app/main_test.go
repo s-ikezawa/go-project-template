@@ -61,7 +61,7 @@ func TestServeFinishesRequests(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() {
-		served <- serve(ctx, listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			cancel()
 			// 新しい接続を受けなくなるまで、つまり停止が始まるまで待つ
 			for conn, err := dial(r.Context(), listener); err == nil; conn, err = dial(r.Context(), listener) {
@@ -70,7 +70,8 @@ func TestServeFinishesRequests(t *testing.T) {
 				}
 			}
 			w.WriteHeader(http.StatusTeapot)
-		}))
+		})
+		served <- serve(ctx, listener, newServer(handler, slog.New(slog.DiscardHandler)))
 	}()
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+listener.Addr().String(), http.NoBody)
@@ -118,7 +119,7 @@ func TestNewPrices(t *testing.T) {
 }
 
 func TestNewServerHasTimeouts(t *testing.T) {
-	s := newServer(nil)
+	s := newServer(nil, slog.New(slog.DiscardHandler))
 	if s.ReadHeaderTimeout == 0 || s.ReadTimeout == 0 || s.WriteTimeout == 0 || s.IdleTimeout == 0 {
 		t.Errorf("時間の上限がない: %+v", s)
 	}

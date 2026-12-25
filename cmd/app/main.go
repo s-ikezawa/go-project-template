@@ -30,8 +30,8 @@ const (
 	idleTimeout       = 2 * time.Minute
 	// 応答を書き終えるまでの上限。長く送り続ける応答を足すときは、その処理だけ http.ResponseController で延ばす
 	writeTimeout = 30 * time.Second
-	// 本文を読んでいる要求も終わらせられるように、readTimeout より長くする
-	shutdownTimeout = 15 * time.Second
+	// 受けている要求を終わらせられるように、restapi の requestTimeout（20秒）より長くする
+	shutdownTimeout = 25 * time.Second
 	priceTimeout    = 3 * time.Second
 )
 
@@ -63,7 +63,7 @@ func run(ctx context.Context, addr, priceURL string, logger *slog.Logger) error 
 		return fmt.Errorf("listen: %w", err)
 	}
 	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
-	return serve(ctx, listener, handler)
+	return serve(ctx, listener, newServer(handler, logger))
 }
 
 // newHandler は、部品を組み立てる。保存先や外部のサービスを変えるときは、ここを変える。
@@ -88,8 +88,7 @@ func newPrices(priceURL string) (usecase.Prices, error) {
 }
 
 // serve は、ctx が終わるまで要求を受け、受けている分を終わらせてから戻る。
-func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
-	server := newServer(handler)
+func serve(ctx context.Context, listener net.Listener, server *http.Server) error {
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
 
@@ -110,12 +109,14 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler) err
 	return nil
 }
 
-func newServer(handler http.Handler) *http.Server {
+func newServer(handler http.Handler, logger *slog.Logger) *http.Server {
 	return &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
+		// サーバー自身の記録も、同じ形で出す
+		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 }

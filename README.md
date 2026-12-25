@@ -8,8 +8,15 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 
 [mise](https://mise.jdx.dev/)が必要です。Goやgolangci-lintなどの道具は、miseが決まった版を入れます。テストの`-race`には、Cコンパイラーも要ります（macOSならXcode Command Line Tools）。
 
-1. このテンプレートから新しいリポジトリを作り、クローンします。
-2. クローンしたフォルダで、道具とコミット前の検査を入れます。
+1. このブランチの中身を写して、新しいリポジトリを作ります。GitHubの「Use this template」は、ふつうは`main`だけを写すので、この構成が入りません。
+
+   ```sh
+   mkdir <フォルダ名> && cd <フォルダ名>
+   curl -fsSL https://github.com/s-ikezawa/go-project-template/archive/refs/heads/arch/clean.tar.gz | tar xz --strip-components=1
+   git init -b main
+   ```
+
+2. 道具とコミット前の検査を入れます。
 
    ```sh
    mise install
@@ -63,11 +70,35 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 | `internal/adapter/controller` | ControllersとPresenters。Goでは`handler`と呼ぶことが多い |
 | `internal/adapter/repository`、`internal/adapter/gateway` | Gateways。図では分けていない |
 
+### 見本
+
+注文を作ると在庫を引き当て、取り消すと在庫を戻すAPIが入っています。保存先はメモリだけです。単価は、注文するときに価格サービスから取得します。何も指定しなければ、決まった価格を使います。
+
+```sh
+mise exec -- go run ./cmd/app
+curl --json '{"product_id":"sample","quantity":3}' localhost:8080/orders
+curl -X POST localhost:8080/orders/<id>/cancel
+```
+
+価格サービスにつなぐときは、`-price-url`を渡します。`GET <URL>/prices?product_id=sample`に、`{"unit_price":120}`の形で答えるものを使えます。
+
+```sh
+mise exec -- go run ./cmd/app -price-url http://localhost:8081
+```
+
+外部のサービスは、`usecase.Store`の`InTx`の中では呼ばないでください。相手が遅い間、ほかの処理も待たせます。これは機械では止められません。
+
+自分の機能を1つ作ったら、見本は消してください。使わなくなった`adapter`は、`.go-arch-lint.yml`からも消します。
+
 ### 保存先をDBに替えるとき
 
 - `usecase.Store`の約束は、コメントに書いてあります。特に、同時に動いても在庫を超えて売らないようにします。PostgreSQLの初期設定で`SELECT`と`UPDATE`を並べるだけでは守れません。在庫だけでなく、注文の行もロックします。
 - 保存先のテストから`storetest.Run`を呼びます。`memory`と同じ確認が、本物のDBに対して動きます。DBが要るので、`//go:build integration`を付けます。
 - 保存した値は、`domain.ReconstructOrder`で注文に組み立て直します。`repository`とテスト以外で使うと、lintが落ちます。`domain.PlaceOrder`は、新しい注文を作るときだけ使います。
+- 接続は`cmd/app`の`run`で開き、`serve`から戻ったあとで閉じます。
+- 読むだけの処理は、`InTx`を使いません。行をロックして、書き込みと待ち合います。`usecase`に、読み取り用の小さなインターフェースを別に作ります。
+- `SERIALIZABLE`でやり直すなら、回数は10回ほどにします。`storetest`は同時に30個動かすので、少ないと落ちます。
+- PostgreSQLは、NULや正しくないUTF-8を含む文字列をエラーにします。URLで受けた番号は、使える文字かどうかを先に確かめます。
 - 見つからないことは`usecase.ErrNotFound`で返します。ほかのエラーは、`%w`で包んで返します。中身は記録だけされ、相手には見えません。
 
 ### ポート
@@ -94,7 +125,7 @@ HTTPのフレームワークは[Echo](https://echo.labstack.com/) v5です。知
 
 | もの | 置き場所 |
 | --- | --- |
-| slogの出力形式やレベル、環境変数やフラグの読み込み、サーバーの起動と停止 | `cmd/app`。loggerは引数で渡す。`slog.Info`のように直接呼ぶと、lintが落ちる |
+| slogの出力形式やレベル、環境変数やフラグの読み込み、サーバーの起動と停止 | `cmd/app`。環境変数をほかで読むと、lintが落ちる。loggerは引数で渡す。`slog.Info`のように直接呼ぶと、lintが落ちる |
 | 全体のミドルウェア（リクエストID、アクセスログ、panicからの復帰、本文の大きさの上限） | `restapi/middleware.go` |
 | ルートのまとめ | `restapi/router.go` |
 | 機能ごとのルートと処理 | `restapi/orders.go`のように、機能ごとに1ファイル。`register`でルートを登録し、`router.go`で呼ぶ |
@@ -103,26 +134,6 @@ HTTPのフレームワークは[Echo](https://echo.labstack.com/) v5です。知
 | 「この人が取り消してよいか」などの権限 | `usecase`か`domain` |
 
 Echoをやめるときに書き直すのは、`restapi`だけです。
-
-### 見本
-
-注文を作ると在庫を引き当て、取り消すと在庫を戻すAPIが入っています。保存先はメモリだけです。単価は、注文するときに価格サービスから取得します。何も指定しなければ、決まった価格を使います。
-
-```sh
-mise exec -- go run ./cmd/app
-curl --json '{"product_id":"sample","quantity":3}' localhost:8080/orders
-curl -X POST localhost:8080/orders/<id>/cancel
-```
-
-価格サービスにつなぐときは、`-price-url`を渡します。`GET <URL>/prices?product_id=sample`に、`{"unit_price":120}`の形で答えるものを使えます。
-
-```sh
-mise exec -- go run ./cmd/app -price-url http://localhost:8081
-```
-
-外部のサービスは、`usecase.Store`の`InTx`の中では呼ばないでください。相手が遅い間、ほかの処理も待たせます。これは機械では止められません。
-
-自分の機能を1つ作ったら、見本は消してください。使わなくなった`adapter`は、`.go-arch-lint.yml`からも消します。
 
 ## 検査が動くところ
 

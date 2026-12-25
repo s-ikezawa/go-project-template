@@ -55,9 +55,9 @@ func TestPlaceOrder(t *testing.T) {
 	}{
 		"正しい注文":   {id: "o1", item: item, unitPrice: 120},
 		"0円の注文":   {id: "o1", item: item},
-		"番号がない":   {item: item, want: domain.ErrInvalidOrder},
-		"商品がない":   {id: "o1", want: domain.ErrInvalidOrder},
-		"単価がマイナス": {id: "o1", item: item, unitPrice: -1, want: domain.ErrInvalidOrder},
+		"番号がない":   {item: item, want: domain.ErrCorruptedOrder},
+		"商品がない":   {id: "o1", want: domain.ErrCorruptedOrder},
+		"単価がマイナス": {id: "o1", item: item, unitPrice: -1, want: domain.ErrCorruptedOrder},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

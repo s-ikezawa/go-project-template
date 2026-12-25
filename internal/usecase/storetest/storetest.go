@@ -27,6 +27,8 @@ func Run(t *testing.T, newStore func(t *testing.T, stock domain.Stock) usecase.S
 		"保存したものを読める":        savesAndLoads,
 		"ないものは ErrNotFound": returnsNotFound,
 		"失敗したら何も保存しない":      discardsOnError,
+		"ほかの注文と在庫を変えない":     keepsOthers,
+		"中断したら何も保存しない":      discardsOnCancel,
 		"panic しても何も保存しない":  discardsOnPanic,
 		"同時に動いても在庫を超えない":    serializesReserve,
 		"同時に取り消しても1回だけ成功する": serializesCancel,
@@ -86,6 +88,64 @@ func discardsOnError(t *testing.T, store usecase.Store) {
 		stock, err := tx.Stock(ctx, productID)
 		if stock.Available() != 10 {
 			t.Errorf("失敗したあとの在庫 = %d, want 10", stock.Available())
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// keepsOthers は、UPDATE の WHERE を書き忘れた実装を見つける。
+func keepsOthers(t *testing.T, store usecase.Store) {
+	const otherID = "p2"
+	other, err := domain.NewStock(otherID, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherOrder := newOrder(t, "o2")
+	canceled, err := newOrder(t, "o1").Cancel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, save := range []func(context.Context, usecase.Tx) error{
+		saveBoth(otherOrder, other),
+		saveBoth(newOrder(t, "o1"), newStock(t, 9)),
+		saveBoth(canceled, newStock(t, 10)),
+	} {
+		if err := store.InTx(t.Context(), save); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err = store.InTx(t.Context(), func(ctx context.Context, tx usecase.Tx) error {
+		if got, err := tx.Order(ctx, "o2"); got != otherOrder || err != nil {
+			t.Errorf("ほかの注文 = %+v, %v, want %+v", got, err, otherOrder)
+		}
+		if got, err := tx.Stock(ctx, otherID); got != other || err != nil {
+			t.Errorf("ほかの在庫 = %+v, %v, want %+v", got, err, other)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func discardsOnCancel(t *testing.T, store usecase.Store) {
+	ctx, cancel := context.WithCancel(t.Context())
+	err := store.InTx(ctx, func(ctx context.Context, tx usecase.Tx) error {
+		defer cancel()
+		return tx.SaveStock(ctx, newStock(t, 0))
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("InTx() error = %v, want %v", err, context.Canceled)
+	}
+
+	err = store.InTx(t.Context(), func(ctx context.Context, tx usecase.Tx) error {
+		stock, err := tx.Stock(ctx, productID)
+		if stock.Available() != 10 {
+			t.Errorf("中断したあとの在庫 = %d, want 10", stock.Available())
 		}
 		return err
 	})

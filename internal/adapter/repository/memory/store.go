@@ -40,6 +40,9 @@ func (s *Store) InTx(ctx context.Context, fn func(ctx context.Context, tx usecas
 	if err := fn(ctx, next); err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	s.data = next
 	return nil
 }

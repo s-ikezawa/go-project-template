@@ -18,6 +18,8 @@ type Store interface {
 	// 同時に呼ばれても、1つずつ順に動かしたのと同じ結果にする。PostgreSQL の初期設定では守れない。
 	// Order と Stock の両方で、読む行を SELECT ... FOR UPDATE でロックするか、SERIALIZABLE にして、衝突したらやり直す。
 	//
+	// ctx が終わっていたら保存せず、ctx.Err() を含むエラーを返す。database/sql は、ctx のエラーを返さないことがある。
+	//
 	// やり直す実装のために、fn は何度呼ばれても同じ結果になるように書く。外部のサービスは fn の中で呼ばない。
 	InTx(ctx context.Context, fn func(ctx context.Context, tx Tx) error) error
 }
