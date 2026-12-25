@@ -21,6 +21,7 @@ run = [
   "golangci-lint config verify",
   "scripts/check-forbidden.sh",
   "scripts/if-go-files.sh scripts/check-arch.sh",
+  "scripts/if-go-files.sh scripts/check-arch-rules.sh",
   "scripts/if-go-files.sh golangci-lint run",
 ]
 
