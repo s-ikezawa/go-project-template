@@ -12,3 +12,13 @@ description = "Goのコードを検査する"
 # 設定名の間違いは golangci-lint run では見つからず、検査が黙って効かなくなるので、先に config verify で確かめる。
 # golangci-lint だけでは //nolint で黙らせられるので、スクリプトも必ず動かす
 run = ["golangci-lint config verify", "scripts/check-nolint.sh", "scripts/if-go-files.sh golangci-lint run"]
+
+[tasks.test]
+description = "Goのテストをすべて動かし直す"
+# -race は同時に動く処理の衝突を、-shuffle=on は順番に頼ったテストを見つける
+run = "scripts/if-go-files.sh go test -race -shuffle=on ./..."
+
+[tasks."test:cached"]
+description = "Goのテストを、変わったパッケージだけ動かす"
+# -shuffle=on を付けると、変わっていないパッケージの結果が使い回されず、毎回すべて動く
+run = "scripts/if-go-files.sh go test -race ./..."
