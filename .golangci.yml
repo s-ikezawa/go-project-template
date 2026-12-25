@@ -97,6 +97,8 @@ linters:
     - gomoddirectives
     # Output のコメントがない Example を止める。動かされずに、テストが通ったように見える
     - testableexamples
+    # domain と usecase で使える標準ライブラリを絞る。フォルダどうしのインポートは .go-arch-lint.yml で決める
+    - depguard
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # この設定を見ずに飛ばす linter もあるので、check-forbidden.sh でも目印を禁止している。
@@ -127,6 +129,57 @@ linters:
         linters: [gosec]
         text: G404
   settings:
+    depguard:
+      # 使ってよいものだけを並べる。通信・DB・ファイルなどが要る処理は、usecase にインターフェースを作り、adapter で実装する。
+      # 書いたものは前方一致で比べ、末尾の $ で完全一致になる。math と書くと math/rand まで許してしまう。
+      # github.com/ は、このモジュール自身のため。ほかのホストに置くなら書き換える。外部のライブラリは .go-arch-lint.yml が止める。
+      # テストは、期待する結果をファイルから読むことなどがあるので除く
+      rules:
+        domain:
+          list-mode: strict
+          files: ["**/internal/domain/**", "!$test"]
+          allow:
+            - github.com/
+            - cmp$
+            - errors$
+            - fmt$
+            - iter$
+            - maps$
+            - math$
+            - math/big$
+            - math/bits$
+            - regexp$
+            - slices$
+            - strconv$
+            - strings$
+            - time$
+            - unicode$
+            - unicode/utf8$
+        usecase:
+          list-mode: strict
+          files: ["**/internal/usecase/**", "!$test"]
+          allow:
+            - github.com/
+            - bytes$
+            - cmp$
+            - context$
+            - errors$
+            - fmt$
+            - io$
+            - iter$
+            - log/slog$
+            - maps$
+            - math$
+            - math/big$
+            - math/bits$
+            - regexp$
+            - slices$
+            - strconv$
+            - strings$
+            - sync$
+            - time$
+            - unicode$
+            - unicode/utf8$
     sloglint:
       # メッセージは固定の文にし、変わる値は属性で渡す。あとから検索と集計ができる
       static-msg: true
