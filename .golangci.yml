@@ -50,6 +50,8 @@ linters:
     - gocognit
     # 使う規則は settings で選ぶ
     - revive
+    # 使われない引数と、いつも同じ値を返す戻り値を止める
+    - unparam
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
