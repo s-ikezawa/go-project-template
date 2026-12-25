@@ -7,36 +7,73 @@ import (
 	"github.com/s-ikezawa/go-project-template/internal/domain"
 )
 
-func TestPlaceOrder(t *testing.T) {
+func newItem(t *testing.T, quantity int) domain.Item {
+	t.Helper()
+	item, err := domain.NewItem("p1", quantity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return item
+}
+
+func placeOrder(t *testing.T, quantity int) domain.Order {
+	t.Helper()
+	order, err := domain.PlaceOrder("o1", newItem(t, quantity), 120)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return order
+}
+
+func TestNewItem(t *testing.T) {
 	tests := map[string]struct {
-		id, productID string
-		quantity      int
-		want          error
+		productID string
+		quantity  int
+		want      error
 	}{
-		"正しい注文":  {id: "o1", productID: "p1", quantity: 1},
-		"番号がない":  {productID: "p1", quantity: 1, want: domain.ErrInvalidOrder},
-		"商品がない":  {id: "o1", quantity: 1, want: domain.ErrInvalidOrder},
-		"数が0":    {id: "o1", productID: "p1", want: domain.ErrInvalidOrder},
-		"数がマイナス": {id: "o1", productID: "p1", quantity: -1, want: domain.ErrInvalidOrder},
+		"正しい":    {productID: "p1", quantity: 1},
+		"商品がない":  {quantity: 1, want: domain.ErrInvalidOrder},
+		"数が0":    {productID: "p1", want: domain.ErrInvalidOrder},
+		"数がマイナス": {productID: "p1", quantity: -1, want: domain.ErrInvalidOrder},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := domain.PlaceOrder(tt.id, tt.productID, tt.quantity)
+			if _, err := domain.NewItem(tt.productID, tt.quantity); !errors.Is(err, tt.want) {
+				t.Errorf("NewItem() error = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlaceOrder(t *testing.T) {
+	item := newItem(t, 1)
+	tests := map[string]struct {
+		id        string
+		item      domain.Item
+		unitPrice int
+		want      error
+	}{
+		"正しい注文":   {id: "o1", item: item, unitPrice: 120},
+		"0円の注文":   {id: "o1", item: item},
+		"番号がない":   {item: item, want: domain.ErrInvalidOrder},
+		"商品がない":   {id: "o1", want: domain.ErrInvalidOrder},
+		"単価がマイナス": {id: "o1", item: item, unitPrice: -1, want: domain.ErrInvalidOrder},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := domain.PlaceOrder(tt.id, tt.item, tt.unitPrice)
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("PlaceOrder() error = %v, want %v", err, tt.want)
 			}
-			if tt.want == nil && got.Status() != domain.OrderPlaced {
-				t.Errorf("Status() = %q, want %q", got.Status(), domain.OrderPlaced)
+			if tt.want == nil && (got.Status() != domain.OrderPlaced || got.UnitPrice() != tt.unitPrice) {
+				t.Errorf("PlaceOrder() = %+v", got)
 			}
 		})
 	}
 }
 
 func TestOrderCancel(t *testing.T) {
-	order, err := domain.PlaceOrder("o1", "p1", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	order := placeOrder(t, 1)
 
 	canceled, err := order.Cancel()
 	if err != nil {

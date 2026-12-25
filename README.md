@@ -30,39 +30,55 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 | `cmd/` | 起動と部品の組み立て | すべて |
 | `internal/domain/` | 業務の決まり | 標準ライブラリの一部 |
 | `internal/usecase/` | 業務の手順。必要な保存先などを、インターフェースで決める | `domain`、標準ライブラリの一部 |
-| `internal/adapter/<名前>/` | HTTPの入り口や、保存先の実装 | `usecase`、`domain`、`internal/gen`、標準ライブラリ、外部のライブラリ |
+| `internal/adapter/controller/<名前>/` | 外から呼ばれる入り口。REST、gRPC、メッセージの受信など | `usecase`、`domain`、`internal/gen`、標準ライブラリ、外部のライブラリ |
+| `internal/adapter/repository/<名前>/` | 自分たちのデータの置き場所。DB、キャッシュ、自分たちのファイルを置くS3など | 同上 |
+| `internal/adapter/gateway/<名前>/` | ほかのサービスを呼ぶ処理。価格や決済のAPI、メールやメッセージの送信など | 同上 |
 | `internal/gen/` | 道具が生成したコード | 標準ライブラリ、外部のライブラリ |
 
-`adapter`の下は、役割ではなく、つなぐ相手の名前で分けます。クリーンアーキテクチャの図との対応は、次のとおりです。
+`adapter`の置き場所は、上から順に当てはめて選びます。
 
-| 見本のフォルダ | 図での呼び名 |
+1. 外から呼ばれるなら、`controller`
+2. 自分たちのデータを保存し、読み出すなら、`repository`。クラウドにあっても同じです
+3. ほかのサービスを呼ぶなら、`gateway`
+
+クリーンアーキテクチャの図との対応は、次のとおりです。
+
+| このテンプレート | 図での呼び名 |
 | --- | --- |
 | `internal/domain` | Entities |
 | `internal/usecase` | Use Cases |
-| `internal/adapter/restapi` | ControllersとPresenters。Goでは`handler`と呼ぶことが多い |
-| `internal/adapter/memory` | Gateways |
+| `internal/adapter/controller` | ControllersとPresenters。Goでは`handler`と呼ぶことが多い |
+| `internal/adapter/repository`、`internal/adapter/gateway` | Gateways。図では分けていない |
 
 ポートは、次のように扱います。
 
-- **output port**: 保存先など、`usecase`から外を呼ぶときのインターフェースです。`internal/usecase`に置き、`adapter`で実装します。見本では`usecase.Store`と`usecase.Tx`です。
+- **output port**: 保存先やほかのサービスなど、`usecase`から外を呼ぶときのインターフェースです。`internal/usecase`に置き、`adapter`で実装します。見本では`usecase.Store`と`usecase.Tx`と`usecase.Prices`です。
 - **input port**: インターフェースは作りません。`restapi`は`usecase.Orders`を直接呼びます。外から内へのインポートなので、規則は守られます。実装が1つだけのインターフェースは、直す場所を増やすだけです。差し替えが必要になったら、使う側の`adapter`に作ります。
 - **Presenterへの出力**: `usecase`は結果を戻り値で返し、`restapi`がJSONに変えます。
 
-ほかの場所にGoのファイルを置いたときと、表にないものをインポートしたときは、`mise run lint`が落ちます。`adapter`どうしもインポートできません。
+ほかの場所にGoのファイルを置いたときと、表にないものをインポートしたときは、`mise run lint`が落ちます。`adapter`どうしもインポートできません。また、`repository`では`net/http`を、`controller`と`gateway`では`database/sql`を使えません。
 
-`adapter`を足すときは、`.go-arch-lint.yml`の`components`と`deps`に、`memory`と同じ形で書き足します。
+`adapter`を足すときは、`.go-arch-lint.yml`の`components`と`deps`に、`memory`と同じ形で1つずつ書き足します。
 
 規則を緩めると、`testdata/arch`のわざと破ったコードが通るようになり、`mise run lint`が落ちます。
 
 ### 見本
 
-注文を作ると在庫を引き当て、取り消すと在庫を戻すAPIが入っています。保存先はメモリだけです。
+注文を作ると在庫を引き当て、取り消すと在庫を戻すAPIが入っています。保存先はメモリだけです。単価は、注文するときに価格サービスから取得します。何も指定しなければ、決まった価格を使います。
 
 ```sh
 mise exec -- go run ./cmd/app
 curl -X POST localhost:8080/orders -d '{"product_id":"sample","quantity":3}'
 curl -X POST localhost:8080/orders/<id>/cancel
 ```
+
+価格サービスにつなぐときは、`-price-url`を渡します。`GET <URL>/prices?product_id=sample`に、`{"unit_price":120}`の形で答えるものを使えます。
+
+```sh
+mise exec -- go run ./cmd/app -price-url http://localhost:8081
+```
+
+外部のサービスは、`usecase.Store`の`InTx`の中では呼ばないでください。相手が遅い間、ほかの処理も待たせます。これは機械では止められません。
 
 自分の機能を1つ作ったら、見本は消してください。使わなくなった`adapter`は、`.go-arch-lint.yml`からも消します。
 
@@ -101,7 +117,7 @@ sqlcやtemplなどの道具が生成したコードは、`internal/gen`の下に
 | ファイル | 内容 |
 | --- | --- |
 | [mise.toml](mise.toml) | 道具の版とコマンド |
-| [.golangci.yml](.golangci.yml) | lintと整形の規則。`domain`と`usecase`で使える標準ライブラリ |
+| [.golangci.yml](.golangci.yml) | lintと整形の規則。層ごとに使える標準ライブラリ |
 | [.go-arch-lint.yml](.go-arch-lint.yml) | フォルダの構成と、フォルダどうしのインポートの規則 |
 | [hk.pkl](hk.pkl) | コミットの前に動かす検査 |
 | [.claude/settings.json](.claude/settings.json) | Claude Codeのフック |

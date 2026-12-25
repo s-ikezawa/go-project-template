@@ -21,33 +21,53 @@ const (
 	OrderCanceled OrderStatus = "canceled"
 )
 
+// Item は、注文する商品と数を表す。
+type Item struct {
+	productID string
+	quantity  int
+}
+
+// NewItem は、注文する商品と数を確かめる。
+func NewItem(productID string, quantity int) (Item, error) {
+	if productID == "" {
+		return Item{}, fmt.Errorf("%w: product id is required", ErrInvalidOrder)
+	}
+	if quantity <= 0 {
+		return Item{}, fmt.Errorf("%w: quantity must be positive, got %d", ErrInvalidOrder, quantity)
+	}
+	return Item{productID: productID, quantity: quantity}, nil
+}
+
 // Order は、1つの商品への注文を表す。変更するメソッドは、元の値を変えずに新しい注文を返す。
 type Order struct {
 	id        string
-	productID string
-	quantity  int
+	item      Item
+	unitPrice int
 	status    OrderStatus
 }
 
-// PlaceOrder は、新しい注文を作る。
-func PlaceOrder(id, productID string, quantity int) (Order, error) {
-	if id == "" || productID == "" {
-		return Order{}, fmt.Errorf("%w: id and product id are required", ErrInvalidOrder)
+// PlaceOrder は、新しい注文を作る。単価は、注文したときの円の金額で、あとから変わらない。
+func PlaceOrder(id string, item Item, unitPrice int) (Order, error) {
+	if id == "" || item == (Item{}) {
+		return Order{}, fmt.Errorf("%w: id and item are required", ErrInvalidOrder)
 	}
-	if quantity <= 0 {
-		return Order{}, fmt.Errorf("%w: quantity must be positive, got %d", ErrInvalidOrder, quantity)
+	if unitPrice < 0 {
+		return Order{}, fmt.Errorf("%w: unit price must not be negative, got %d", ErrInvalidOrder, unitPrice)
 	}
-	return Order{id: id, productID: productID, quantity: quantity, status: OrderPlaced}, nil
+	return Order{id: id, item: item, unitPrice: unitPrice, status: OrderPlaced}, nil
 }
 
 // ID は、注文の番号を返す。
 func (o Order) ID() string { return o.id }
 
 // ProductID は、注文した商品の番号を返す。
-func (o Order) ProductID() string { return o.productID }
+func (o Order) ProductID() string { return o.item.productID }
 
 // Quantity は、注文した数を返す。
-func (o Order) Quantity() int { return o.quantity }
+func (o Order) Quantity() int { return o.item.quantity }
+
+// UnitPrice は、注文したときの単価を円で返す。
+func (o Order) UnitPrice() int { return o.unitPrice }
 
 // Status は、注文の状態を返す。
 func (o Order) Status() OrderStatus { return o.status }

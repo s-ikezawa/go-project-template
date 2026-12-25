@@ -8,7 +8,7 @@ import (
 	"github.com/s-ikezawa/go-project-template/internal/domain"
 )
 
-// ErrNotFound は、保存先に見つからなかったことを表す。Tx の実装が返す。
+// ErrNotFound は、求めたものが見つからなかったことを表す。Tx と Prices の実装が返す。
 var ErrNotFound = errors.New("not found")
 
 // Store は、注文と在庫の保存先を表す。

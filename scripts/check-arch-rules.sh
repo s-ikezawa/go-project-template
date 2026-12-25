@@ -26,11 +26,11 @@ violate() {
 }
 
 adapters=()
-for dir in internal/adapter/*/; do
+for dir in internal/adapter/*/*/; do
 	if [[ -d "$dir" ]]; then adapters+=("${dir%/}"); fi
 done
 for to in ${adapters[@]+"${adapters[@]}"}; do
-	name=${to##*/}
+	name=$(tr / _ <<<"${to#internal/adapter/}")
 	mkdir -p "$tmp/layers/$to"
 	for from in internal/domain internal/usecase "${adapters[@]}"; do
 		if [[ "$from" != "$to" ]]; then

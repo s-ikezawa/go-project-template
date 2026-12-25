@@ -21,10 +21,7 @@ func TestStockReserveAndRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	order, err := domain.PlaceOrder("o1", "p1", 2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	order := placeOrder(t, 2)
 
 	reserved, err := stock.Reserve(order)
 	if err != nil {

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/s-ikezawa/go-project-template/internal/adapter/memory"
+	"github.com/s-ikezawa/go-project-template/internal/adapter/repository/memory"
 	"github.com/s-ikezawa/go-project-template/internal/domain"
 	"github.com/s-ikezawa/go-project-template/internal/usecase"
 )
@@ -22,7 +22,11 @@ func newStore(t *testing.T, available int) *memory.Store {
 
 // reserveOne は、在庫を1つ引き当てて保存する。
 func reserveOne(ctx context.Context, tx usecase.Tx) error {
-	order, err := domain.PlaceOrder("o1", "p1", 1)
+	item, err := domain.NewItem("p1", 1)
+	if err != nil {
+		return err
+	}
+	order, err := domain.PlaceOrder("o1", item, 120)
 	if err != nil {
 		return err
 	}

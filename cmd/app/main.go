@@ -15,8 +15,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/s-ikezawa/go-project-template/internal/adapter/memory"
-	"github.com/s-ikezawa/go-project-template/internal/adapter/restapi"
+	"github.com/s-ikezawa/go-project-template/internal/adapter/controller/restapi"
+	"github.com/s-ikezawa/go-project-template/internal/adapter/gateway/fixedprice"
+	"github.com/s-ikezawa/go-project-template/internal/adapter/gateway/priceapi"
+	"github.com/s-ikezawa/go-project-template/internal/adapter/repository/memory"
 	"github.com/s-ikezawa/go-project-template/internal/domain"
 	"github.com/s-ikezawa/go-project-template/internal/usecase"
 )
@@ -24,15 +26,17 @@ import (
 const (
 	readHeaderTimeout = 5 * time.Second
 	shutdownTimeout   = 10 * time.Second
+	priceTimeout      = 3 * time.Second
 )
 
 func main() {
 	addr := flag.String("addr", "localhost:8080", "待ち受けるアドレス")
+	priceURL := flag.String("price-url", "", "価格サービスの URL。空なら、決まった価格を使う")
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, *addr, logger)
+	err := run(ctx, *addr, *priceURL, logger)
 	stop()
 	if err != nil {
 		logger.Error("app failed", "error", err)
@@ -40,8 +44,8 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, addr string, logger *slog.Logger) error {
-	handler, err := newHandler(logger)
+func run(ctx context.Context, addr, priceURL string, logger *slog.Logger) error {
+	handler, err := newHandler(priceURL, logger)
 	if err != nil {
 		return err
 	}
@@ -54,14 +58,25 @@ func run(ctx context.Context, addr string, logger *slog.Logger) error {
 	return serve(ctx, listener, handler)
 }
 
-// newHandler は、部品を組み立てる。保存先を変えるときは、ここを変える。
-func newHandler(logger *slog.Logger) (http.Handler, error) {
+// newHandler は、部品を組み立てる。保存先や外部のサービスを変えるときは、ここを変える。
+func newHandler(priceURL string, logger *slog.Logger) (http.Handler, error) {
 	stock, err := domain.NewStock("sample", 10)
 	if err != nil {
 		return nil, fmt.Errorf("sample stock: %w", err)
 	}
-	orders := usecase.NewOrders(memory.NewStore(stock), rand.Text)
+	prices, err := newPrices(priceURL)
+	if err != nil {
+		return nil, err
+	}
+	orders := usecase.NewOrders(memory.NewStore(stock), prices, rand.Text)
 	return restapi.New(orders, logger), nil
+}
+
+func newPrices(priceURL string) (usecase.Prices, error) {
+	if priceURL == "" {
+		return fixedprice.New(map[string]int{"sample": 120}), nil
+	}
+	return priceapi.New(priceURL, priceTimeout)
 }
 
 // serve は、ctx が終わるまで要求を受け、受けている分を終わらせてから戻る。

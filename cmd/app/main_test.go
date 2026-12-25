@@ -29,7 +29,7 @@ func post(t *testing.T, handler http.Handler, path, body string) (status int, id
 // 組み立てた全体で、在庫が足りなくなり、取り消すとまた注文できることを確かめる。
 func TestOrderFlow(t *testing.T) {
 	const all = `{"product_id":"sample","quantity":10}`
-	handler, err := newHandler(slog.New(slog.DiscardHandler))
+	handler, err := newHandler("", slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

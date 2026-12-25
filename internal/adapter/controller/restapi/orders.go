@@ -36,6 +36,7 @@ type orderResponse struct {
 	ID        string `json:"id"`
 	ProductID string `json:"product_id"`
 	Quantity  int    `json:"quantity"`
+	UnitPrice int    `json:"unit_price"`
 	Status    string `json:"status"`
 }
 
@@ -71,11 +72,12 @@ func newOrderResponse(order domain.Order) orderResponse {
 		ID:        order.ID(),
 		ProductID: order.ProductID(),
 		Quantity:  order.Quantity(),
+		UnitPrice: order.UnitPrice(),
 		Status:    string(order.Status()),
 	}
 }
 
-// writeError は、業務のエラーを HTTP の状態に変える。知らないエラーの中身は、記録だけして返さない。
+// writeError は、業務のエラーを HTTP の状態に変える。外部のサービスの失敗と、知らないエラーの中身は、記録だけして返さない。
 func (h handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalidOrder):
@@ -84,6 +86,9 @@ func (h handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		h.write(w, r, http.StatusNotFound, errorResponse{Error: err.Error()})
 	case errors.Is(err, domain.ErrInsufficientStock), errors.Is(err, domain.ErrAlreadyCanceled):
 		h.write(w, r, http.StatusConflict, errorResponse{Error: err.Error()})
+	case errors.Is(err, usecase.ErrUnavailable):
+		h.logger.ErrorContext(r.Context(), "service unavailable", "error", err)
+		h.write(w, r, http.StatusServiceUnavailable, errorResponse{Error: "service unavailable"})
 	default:
 		h.logger.ErrorContext(r.Context(), "request failed", "error", err)
 		h.write(w, r, http.StatusInternalServerError, errorResponse{Error: "internal server error"})

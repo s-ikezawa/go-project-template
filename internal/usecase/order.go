@@ -9,18 +9,29 @@ import (
 
 // Orders は、注文の手順を持つ。
 type Orders struct {
-	store Store
-	newID func() string
+	store  Store
+	prices Prices
+	newID  func() string
 }
 
-// NewOrders は、保存先と、注文の番号の作り方を受け取る。
-func NewOrders(store Store, newID func() string) *Orders {
-	return &Orders{store: store, newID: newID}
+// NewOrders は、保存先、価格のサービス、注文の番号の作り方を受け取る。
+func NewOrders(store Store, prices Prices, newID func() string) *Orders {
+	return &Orders{store: store, prices: prices, newID: newID}
 }
 
-// Place は、在庫を引き当てて注文を作る。
+// Place は、今の単価で注文を作り、在庫を引き当てる。
+//
+// 価格は、InTx の前に取得する。InTx の中で外部のサービスを呼ぶと、相手が遅い間、ほかの注文も待たせる。
 func (u *Orders) Place(ctx context.Context, productID string, quantity int) (domain.Order, error) {
-	order, err := domain.PlaceOrder(u.newID(), productID, quantity)
+	item, err := domain.NewItem(productID, quantity)
+	if err != nil {
+		return domain.Order{}, err
+	}
+	unitPrice, err := u.prices.UnitPrice(ctx, productID)
+	if err != nil {
+		return domain.Order{}, fmt.Errorf("load unit price: %w", err)
+	}
+	order, err := domain.PlaceOrder(u.newID(), item, unitPrice)
 	if err != nil {
 		return domain.Order{}, err
 	}

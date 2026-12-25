@@ -97,7 +97,7 @@ linters:
     - gomoddirectives
     # Output のコメントがない Example を止める。動かされずに、テストが通ったように見える
     - testableexamples
-    # domain と usecase で使える標準ライブラリを絞る。フォルダどうしのインポートは .go-arch-lint.yml で決める
+    # domain と usecase で使える標準ライブラリを絞り、adapter の置き間違いを止める。フォルダどうしのインポートは .go-arch-lint.yml で決める
     - depguard
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
@@ -180,6 +180,19 @@ linters:
             - time$
             - unicode$
             - unicode/utf8$
+        # 置き間違いを止める。外部のライブラリを通した通信や DB までは見つからない
+        repository:
+          list-mode: lax
+          files: ["**/internal/adapter/repository/**", "!$test"]
+          deny:
+            - pkg: net/http
+              desc: ほかのサービスを呼ぶ処理は internal/adapter/gateway に、HTTP の入り口は internal/adapter/controller に置く
+        controller-gateway:
+          list-mode: lax
+          files: ["**/internal/adapter/controller/**", "**/internal/adapter/gateway/**", "!$test"]
+          deny:
+            - pkg: database/sql
+              desc: 自分たちのデータを読み書きする処理は internal/adapter/repository に置く
     sloglint:
       # メッセージは固定の文にし、変わる値は属性で渡す。あとから検索と集計ができる
       static-msg: true
