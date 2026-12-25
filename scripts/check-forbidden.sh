@@ -44,4 +44,11 @@ forbid -i '_ = err[0-9]*([^a-z0-9_]|$)' \
 forbid '(//|/\*)(.*[^A-Za-z0-9_])?(TODO|FIXME|HACK|XXX)([^A-Za-z0-9_]|$)' \
 	'TODO などのコメントは残せません。今終わらせるか、残すことを人間に伝えて、コメントは消してください。'
 
+# ルートで動かす golangci-lint と go test は、入れ子のモジュールを見ない。見なかったことも知らせない
+nested=$(find . \( -name .git -o -name .claude -o -name vendor -o -name testdata \) -prune -o -name go.mod ! -path ./go.mod -print)
+if [[ -n "$nested" ]]; then
+	printf '%s\n\n%s\n\n' "$nested" '入れ子の go.mod は置けません。その下のコードが、検査もテストもされなくなります。1つのモジュールにまとめてください。' >&2
+	found=1
+fi
+
 exit "$found"
