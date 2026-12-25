@@ -49,6 +49,12 @@ forbid -i 'nolint|//lint:|//exhaustive|#nosec|gosec:disable|revive:disable|gocog
 本当に例外が必要なときは、自分で除外を足さず、理由を添えて人間に相談してください。
 例外は .golangci.yml の linters.exclusions.rules に、パスと linter を絞って書きます。'
 
+# 生成コードの目印。.golangci.yml で generated: disable にしても、revive、unused、ineffassign、unparam、
+# staticcheck の一部は、自分で目印を見つけてそのファイルを飛ばす。スクリプトは internal/gen を見ない
+forbid '(//|/\*).*(Code generated|DO NOT EDIT|Created by cgo)' \
+	'生成コードの目印は internal/gen の外では使えません。検査の一部が動かなくなります。
+手で書いたコードなら目印を消し、道具が生成したコードなら internal/gen に出力してください。'
+
 # errcheck は関数の戻り値だけを見るので、受け取ったあとに捨てる書き方は通ってしまう
 forbid -i '_ = [a-z0-9]*err[0-9]*([^a-z0-9_]|$)' \
 	'_ = err でエラーを捨てられません。返すか、記録するか、処理してください。'

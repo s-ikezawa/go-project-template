@@ -94,6 +94,7 @@ linters:
     - gomoddirectives
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
+    # この設定を見ずに飛ばす linter もあるので、check-forbidden.sh でも目印を禁止している。
     # 本物の生成コードは internal/gen に置く。ここと formatters と scripts/go-files.sh で除いている
     generated: disable
     paths: [^internal/gen/]
