@@ -1,0 +1,14 @@
+# 秘密の値を入れるファイル。単純なパスワードは、秘密の検査でも見つからない
+.env
+.env.*
+!.env.example
+mise.local.toml
+
+# ビルドとテストの結果
+/bin/
+*.test
+*.out
+
+# Claude Code の、個人の設定と別の作業ツリー
+.claude/settings.local.json
+.claude/worktrees/
