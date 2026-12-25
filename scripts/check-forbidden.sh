@@ -35,4 +35,8 @@ forbid -i 'nolint|//lint:|//exhaustive|#nosec|gosec:disable|revive:disable' \
 本当に例外が必要なときは、自分で除外を足さず、理由を添えて人間に相談してください。
 例外は .golangci.yml の linters.exclusions.rules に、パスと linter を絞って書きます。'
 
+# errcheck は関数の戻り値だけを見るので、受け取ったあとに捨てる書き方は通ってしまう
+forbid -i '_ = err[0-9]*([^a-z0-9_]|$)' \
+	'_ = err でエラーを捨てられません。返すか、記録するか、処理してください。'
+
 exit "$found"
