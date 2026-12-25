@@ -61,42 +61,39 @@ layers=$(cd "$tmp/layers" && go-arch-lint check --output-color=false --max-warni
 # --enable-only は付けない。付けると、.golangci.yml で depguard を外しても気づけない
 std=$(cd "$tmp/std" && golangci-lint run --output.text.print-issued-lines=false 2>&1) || true
 
-failed=0
-count=0
+# 「フォルダ/パス インポート」の形にそろえ、書いた違反と、止まった違反を1回で比べる。1件ずつ grep すると、adapter が増えたときに遅い
+find "$tmp/layers" "$tmp/std" -name 'bad*.go' ! -name 'bad_call_*' -exec awk -v root="$tmp/" '
+	/^import _ "/ { split($0, part, "\""); print substr(FILENAME, length(root) + 1), part[2] }
+' {} + >"$tmp/want"
+{
+	# どの component にも入らないファイルは、インポートが何でも落ちる
+	while IFS= read -r path; do
+		grep -F -- "layers/$path " "$tmp/want" || true
+	done < <(sed -n 's|.*File /\(.*\) not attached to any component.*|\1|p' <<<"$layers")
+	sed -n "s|.*shouldn't depend on \([^ ]*\) in .*/layers/\([^:]*\):.*|layers/\2 \1|p" <<<"$layers"
+	sed -n "s|^\([^:]*\):3:8: import '\([^']*\)' is not allowed from list.*|std/\1 \2|p" <<<"$std"
+} >"$tmp/got"
+passed=$(LC_ALL=C comm -23 <(LC_ALL=C sort -u "$tmp/want") <(LC_ALL=C sort -u "$tmp/got"))
+count=$(wc -l <"$tmp/want")
+if ((count != $(find "$tmp/layers" "$tmp/std" -name 'bad*.go' ! -name 'bad_call_*' | wc -l))); then
+	echo 'testdata/arch の bad*.go は、3行目に import _ "..." を1つだけ書いてください' >&2
+	exit 1
+fi
+
 while IFS= read -r file; do
 	count=$((count + 1))
-	path=${file#"$tmp"/*/}
-	import=$(sed -n 's/^import _ "\(.*\)"$/\1/p' "$file")
-	hit=0
-	case "$file" in
-	*/bad_call_*.go)
-		import=''
-		want=$(grep -n '// want ' "$file" || true)
-		text=${want##*// want }
-		found=$(grep -F -- "$text" <<<"$std" || true)
-		if [[ -n "$want" && $'\n'"$found" == *$'\n'"$path:${want%%:*}:"* ]]; then hit=1; fi
-		;;
-	"$tmp"/std/*)
-		if [[ $'\n'"$std" == *$'\n'"$path:3:8: import '$import' is not allowed from list"* ]]; then hit=1; fi
-		;;
-	*)
-		# ほかのファイルへの指摘を取り違えないように、パスの始まりから比べる
-		if [[ "$layers" == *"File /$path not attached to any component"* ]]; then hit=1; fi
-		found=$(grep -F -- "shouldn't depend on $import in " <<<"$layers" || true)
-		if [[ "$found" == *"/layers/$path:"* ]]; then hit=1; fi
-		;;
-	esac
-	if ((hit == 0)); then
-		echo "止まるはずの違反が通りました: $path${import:+ が $import をインポート}" >&2
-		failed=1
-	fi
-done < <(find "$tmp/layers" "$tmp/std" -name 'bad*.go' | sort)
+	path=${file#"$tmp"/std/}
+	want=$(grep -n '// want ' "$file" || true)
+	found=$(grep -F -- "${want##*// want }" <<<"$std" || true)
+	if [[ -z "$want" || $'\n'"$found" != *$'\n'"$path:${want%%:*}:"* ]]; then passed+=$'\n'"std/$path"; fi
+done < <(find "$tmp/std" -name 'bad_call_*.go' | sort)
 
 if ((count == 0)); then
 	echo "確かめる違反が1つもありません: $root/testdata/arch" >&2
 	exit 1
 fi
-if ((failed == 1)); then
+if [[ -n "$passed" ]]; then
+	sed -n 's/^[^/]*\/\([^ ]*\) \{0,1\}\(.*\)$/止まるはずの違反が通りました: \1 \2/p' <<<"$passed" >&2
 	printf '\n%s\n\n' '構成の規則が効いていません。.go-arch-lint.yml か .golangci.yml を緩めたなら、元に戻してください。
 違反のコードを読み込めなかったときも、ここに来ます。次に、道具の出力から、正しく止まった分を除いて出します。' >&2
 	grep -vE "shouldn't depend on|not attached to any component|is not allowed from list" <<<"$layers"$'\n'"$std" >&2 || true
