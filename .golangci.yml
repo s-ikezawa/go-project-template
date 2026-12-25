@@ -7,6 +7,10 @@ linters:
   enable:
     # エラーの無視を止める。Go ではエラーを捨ててもコンパイルが通り、失敗したまま処理が進む
     - errcheck
+  settings:
+    errcheck:
+      # 「_ = f()」や「v, _ := f()」も止める。初期設定の false だと、_ に代入するだけで検査を黙らせられる
+      check-blank: true
 
 formatters:
   enable:
