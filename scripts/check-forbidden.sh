@@ -63,6 +63,14 @@ forbid -i '_ = [a-z0-9]*err[0-9]*([^a-z0-9_]|$)' \
 forbid '(//|/\*)(.*[^A-Za-z0-9_])?(TODO|FIXME|HACK|XXX)([^A-Za-z0-9_]|$)' \
 	'TODO などのコメントは残せません。今終わらせるか、残すことを人間に伝えて、コメントは消してください。'
 
+# golangci-lint は、ほかの形式の設定ファイルがあると、.golangci.yml より先に読む
+for config in .golangci.yaml .golangci.toml .golangci.json; do
+	if [[ -e "$config" ]]; then
+		printf '%s\n\n%s\n\n' "$config" 'この設定ファイルがあると .golangci.yml が使われません。消して、.golangci.yml にまとめてください。' >&2
+		found=1
+	fi
+done
+
 # ルートで動かす golangci-lint と go test は、入れ子のモジュールを見ない。見なかったことも知らせない
 nested=$(find . \( -path ./.git -o -path ./.claude -o -path ./vendor -o -name testdata \) -prune -o -name go.mod ! -path ./go.mod -print)
 if [[ -n "$nested" ]]; then
