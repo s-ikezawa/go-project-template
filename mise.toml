@@ -1,3 +1,7 @@
+[settings]
+# PATH の前の方に別の版の golangci-lint や go があっても、ここで決めた版を使う
+activate_aggressive = true
+
 [tools]
 go = "1.27.5"
 golangci-lint = "2.16.0"
