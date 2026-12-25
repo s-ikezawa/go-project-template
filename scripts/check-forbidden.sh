@@ -37,7 +37,7 @@ forbid -i 'nolint|//lint:|//exhaustive|#nosec|gosec:disable|revive:disable' \
 例外は .golangci.yml の linters.exclusions.rules に、パスと linter を絞って書きます。'
 
 # errcheck は関数の戻り値だけを見るので、受け取ったあとに捨てる書き方は通ってしまう
-forbid -i '_ = err[0-9]*([^a-z0-9_]|$)' \
+forbid -i '_ = [a-z0-9]*err[0-9]*([^a-z0-9_]|$)' \
 	'_ = err でエラーを捨てられません。返すか、記録するか、処理してください。'
 
 # godox は小文字も見るので、「// Todo は、やることの1件」という説明まで落とす。大文字だけを見る
