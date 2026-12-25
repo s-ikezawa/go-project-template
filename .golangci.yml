@@ -22,6 +22,8 @@ linters:
         - nilness
         # 構造体のコピーに書き込み、元の値が変わらない間違いを止める
         - unusedwrite
+        # sort.Slice にスライス以外を渡し、実行時に panic する間違いを止める
+        - sortslice
     errcheck:
       # 「_ = f()」や「v, _ := f()」も止める。初期設定の false だと、_ に代入するだけで検査を黙らせられる
       check-blank: true
