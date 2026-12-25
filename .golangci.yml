@@ -109,6 +109,9 @@ linters:
       - path: ^cmd/
         linters: [gosec]
         text: G70[23]
+      # ファイルから読んだ中身を別のファイルに書くだけで落ちる。os.ReadFile などへの指摘は残す
+      - linters: [gosec]
+        text: 'G703: .*os\.WriteFile'
   settings:
     unused:
       # 書き込むだけで、読まれないフィールドも止める
