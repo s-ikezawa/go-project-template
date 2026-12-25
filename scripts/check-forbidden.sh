@@ -7,13 +7,24 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 found=0
 
+list=$(scripts/go-files.sh)
+files=()
+while IFS= read -r file; do
+	if [[ -n "$file" ]]; then files+=("$file"); fi
+done <<<"$list"
+
+# 検査するファイルから探す。終了コードは grep と同じで、0 があった、1 がなかった、2 以上が失敗
+search() {
+	if ((${#files[@]} == 0)); then return 1; fi
+	grep -HnaE "$@" -- "${files[@]}"
+}
+
 # 使い方: forbid [grep のオプション] パターン 直し方
 forbid() {
 	local message=${*: -1}
-	# .claude には別の作業ツリー、vendor には他人のコードが入るので、調べない
-	# grep の終了コードは、0 があった、1 がなかった、2 以上が失敗。失敗を「なかった」と取り違えない
+	# 失敗を「なかった」と取り違えない
 	local status=0
-	grep -rnaE --include='*.go' --exclude-dir=.claude --exclude-dir=vendor "${@:1:$#-1}" . || status=$?
+	search "${@:1:$#-1}" || status=$?
 	case "$status" in
 	0)
 		printf '\n%s\n\n' "$message" >&2
@@ -45,7 +56,7 @@ forbid '(//|/\*)(.*[^A-Za-z0-9_])?(TODO|FIXME|HACK|XXX)([^A-Za-z0-9_]|$)' \
 	'TODO などのコメントは残せません。今終わらせるか、残すことを人間に伝えて、コメントは消してください。'
 
 # ルートで動かす golangci-lint と go test は、入れ子のモジュールを見ない。見なかったことも知らせない
-nested=$(find . \( -name .git -o -name .claude -o -name vendor -o -name testdata \) -prune -o -name go.mod ! -path ./go.mod -print)
+nested=$(find . \( -path ./.git -o -path ./.claude -o -path ./vendor -o -name testdata \) -prune -o -name go.mod ! -path ./go.mod -print)
 if [[ -n "$nested" ]]; then
 	printf '%s\n\n%s\n\n' "$nested" '入れ子の go.mod は置けません。その下のコードが、検査もテストもされなくなります。1つのモジュールにまとめてください。' >&2
 	found=1
@@ -54,7 +65,7 @@ fi
 # 使えるタグ以外の付いたファイルは、検査されずに通る。タグを増やすときは .golangci.yml の build-tags にも足す
 tags='integration|unix|linux|darwin|windows|freebsd|amd64|arm64|cgo'
 status=0
-constraints=$(grep -rnaE --include='*.go' --exclude-dir=.claude --exclude-dir=vendor '^[[:space:]]*//(go:build|[[:space:]]*\+build)' .) || status=$?
+constraints=$(search '^[[:space:]]*//(go:build|[[:space:]]*\+build)') || status=$?
 if ((status > 1)); then
 	echo "ビルドタグの検査を実行できませんでした（grep の終了コード: ${status}）" >&2
 	exit 1

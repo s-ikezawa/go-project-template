@@ -9,7 +9,7 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-files=$(find . \( -name .git -o -name .claude -o -name vendor \) -prune -o -name '*.go' -print)
+files=$(scripts/go-files.sh)
 if [[ -z "$files" ]]; then
 	echo "Go のファイルがないので、動かしません: $*"
 	exit 0

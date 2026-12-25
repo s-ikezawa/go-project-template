@@ -20,7 +20,7 @@ hooks {
       ["format"] {
         glob = "**/*.go"
         // 他人のコードと、テストの材料は書き換えない
-        exclude = List("**/vendor/**", "**/testdata/**")
+        exclude = List("vendor/**", "**/testdata/**")
         fix = "golangci-lint fmt {{files}}"
       }
       // glob は付けない。設定だけの変更や、ファイルを消すだけの変更でも、検査が落ちることがある
