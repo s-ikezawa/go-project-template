@@ -145,7 +145,7 @@ linters:
         - pattern: ^context\.TODO$
           msg: 呼び出し元の ctx を渡す
         - pattern: ^time\.Sleep$
-          msg: テストで時間を待たない。testing/synctest を使う
+          msg: テストで時間を待たない。testing/synctest を使い、その中で時間を進めるには <-time.After(d) と書く
         - pattern: ^testing\.(common|T|B|F|TB)\.Skip(f|Now)?$
           msg: テストを飛ばさずに直す。外部のサービスが要るなら integration タグを付ける
     gocritic:
