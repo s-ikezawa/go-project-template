@@ -97,6 +97,33 @@ if [[ -n "$named" ]]; then
 	found=1
 fi
 
+# テストを動かさずに成功と見せる書き方。
+# - TestMain が m.Run を呼ばないか、os.Exit(0) で終わると、失敗するテストがあっても ok と出る
+# - 名前が _test.go で終わらないファイルのテストは動かない
+status=0
+found_tests=$(search 'os\.Exit\(0\)|^func (TestMain\([a-z]+ \*testing\.M\)|(Test|Fuzz|Benchmark)[A-Za-z0-9_]*\([a-z]+ \*testing\.[TFB]\) *\{)') || status=$?
+if ((status > 1)); then
+	echo "テストの検査を実行できませんでした（grep の終了コード: ${status}）" >&2
+	exit 1
+fi
+while IFS= read -r line; do
+	file=${line%%:*}
+	if [[ -z "$line" ]]; then
+		continue
+	elif [[ "$line" == *'os.Exit(0)'* ]]; then
+		if [[ "$file" == *_test.go ]]; then
+			printf '%s\n\n%s\n\n' "$line" 'テストを os.Exit(0) で終わらせると、失敗が隠れます。TestMain では m.Run() を呼ぶだけにしてください。' >&2
+			found=1
+		fi
+	elif [[ "$file" != *_test.go ]]; then
+		printf '%s\n\n%s\n\n' "$line" 'このテストは動きません。ファイルの名前を _test.go で終わらせてください。' >&2
+		found=1
+	elif [[ "$line" == *TestMain* ]] && ! grep -qE '\.Run\(\)' "$file"; then
+		printf '%s\n\n%s\n\n' "$line" 'TestMain が m.Run() を呼んでいないので、テストが1つも動きません。' >&2
+		found=1
+	fi
+done <<<"$found_tests"
+
 # internal/gen は検査しないので、手で書いたコードを置かせない。目印は、Go が決めている生成コードの書き方
 if [[ -d internal/gen ]]; then
 	status=0
