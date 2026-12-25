@@ -39,4 +39,8 @@ forbid -i 'nolint|//lint:|//exhaustive|#nosec|gosec:disable|revive:disable' \
 forbid -i '_ = err[0-9]*([^a-z0-9_]|$)' \
 	'_ = err でエラーを捨てられません。返すか、記録するか、処理してください。'
 
+# godox は小文字も見るので、「// Todo は、やることの1件」という説明まで落とす。大文字だけを見る
+forbid '(//|/\*)(.*[^A-Za-z0-9_])?(TODO|FIXME|HACK|XXX)([^A-Za-z0-9_]|$)' \
+	'TODO などのコメントは残せません。今終わらせるか、残すことを人間に伝えて、コメントは消してください。'
+
 exit "$found"
