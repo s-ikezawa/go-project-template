@@ -76,6 +76,10 @@ linters:
     - nakedret
     # 1つの型で、値レシーバーとポインターレシーバーを混ぜるのを止める。コピーに書き込む間違いのもとになる
     - recvcheck
+    # 構造体に context を持たせるのを止める。どの呼び出しの中断なのかがわからなくなる
+    - containedctx
+    # ループの中で context を重ねて包み続けるのを止める
+    - fatcontext
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
