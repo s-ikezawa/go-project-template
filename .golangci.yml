@@ -118,10 +118,10 @@ linters:
       - path: (^cmd/|^internal/adapter/controller/)
         linters: [contextcheck]
         text: '->\S*\$\d'
-      # 「本文を読む、usecase を呼ぶ、JSON を返す」という形は、どの処理でも同じになる。共通化すると、かえって読みにくい。
-      # usecase の「読む、変える、保存する」と、repository の「項目を写して保存する」も同じ。会員とクーポンのように
-      # 関係のないものどうしでも落ち、generic 関数に分けても、メソッドを1文にするまで落ち続ける
-      - path: ^internal/(adapter/(controller|repository)|usecase)/
+      # どの層にも、決まった形のコードが並ぶ。controller の「本文を読む、usecase を呼ぶ、JSON を返す」、usecase の
+      # 「読む、変える、保存する」、repository の「項目を写して保存する」、domain の「番号と名前だけの型」など。
+      # 関係のないものどうしでも落ち、関数に分けても落ち続ける。業務の決まりの複製は、レビューで見る
+      - path: ^internal/
         linters: [dupl]
       # 補助関数ではなく確認そのものなので、失敗した行をそのまま表示させる
       - path: ^internal/usecase/(.+/)?storetest/
