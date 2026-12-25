@@ -30,7 +30,7 @@ const (
 	idleTimeout       = 2 * time.Minute
 	// 応答を書き終えるまでの上限。長く送り続ける応答を足すときは、その処理だけ http.ResponseController で延ばす
 	writeTimeout = 30 * time.Second
-	// 受けている要求を終わらせられるように、restapi の requestTimeout（20秒）より長くする
+	// 受けている要求を終わらせられるように、restapi.RequestTimeout より長くする。writeTimeout も同じ
 	shutdownTimeout = 25 * time.Second
 	priceTimeout    = 3 * time.Second
 )
@@ -53,7 +53,12 @@ func main() {
 }
 
 func run(ctx context.Context, addr, priceURL string, logger *slog.Logger) error {
-	handler, err := newHandler(priceURL, logger)
+	// DB に替えるときは、ここで接続を開き、serve から戻ったあとで閉じる
+	stock, err := domain.NewStock("sample", 10)
+	if err != nil {
+		return fmt.Errorf("sample stock: %w", err)
+	}
+	handler, err := newHandler(memory.NewStore(stock), priceURL, logger)
 	if err != nil {
 		return err
 	}
@@ -66,17 +71,13 @@ func run(ctx context.Context, addr, priceURL string, logger *slog.Logger) error 
 	return serve(ctx, listener, newServer(handler, logger))
 }
 
-// newHandler は、部品を組み立てる。保存先や外部のサービスを変えるときは、ここを変える。
-func newHandler(priceURL string, logger *slog.Logger) (http.Handler, error) {
-	stock, err := domain.NewStock("sample", 10)
-	if err != nil {
-		return nil, fmt.Errorf("sample stock: %w", err)
-	}
+// newHandler は、部品を組み立てる。テストが DB なしで動くように、保存先は引数で受け取る。
+func newHandler(store usecase.Store, priceURL string, logger *slog.Logger) (http.Handler, error) {
 	prices, err := newPrices(priceURL)
 	if err != nil {
 		return nil, err
 	}
-	orders := usecase.NewOrders(memory.NewStore(stock), prices, rand.Text)
+	orders := usecase.NewOrders(store, prices, rand.Text)
 	return restapi.New(orders, logger), nil
 }
 

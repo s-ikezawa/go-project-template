@@ -109,6 +109,24 @@ func TestUnitPriceCanceled(t *testing.T) {
 	}
 }
 
+// 本文を読む途中で相手が切っても、中断とわかるエラーを返すことを確かめる。
+func TestUnitPriceCanceledWhileReading(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	client := newClient(t, time.Minute, func(w http.ResponseWriter, r *http.Request) {
+		if _, err := w.Write([]byte(`{"unit_price":`)); err != nil {
+			t.Error(err)
+		}
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Error(err)
+		}
+		time.AfterFunc(50*time.Millisecond, cancel)
+		<-r.Context().Done()
+	})
+	if _, err := client.UnitPrice(ctx, "p1"); !errors.Is(err, context.Canceled) {
+		t.Errorf("UnitPrice() error = %v, want %v", err, context.Canceled)
+	}
+}
+
 func withPassword(scheme, host string) string {
 	u := url.URL{Scheme: scheme, Host: host, User: url.UserPassword("u", "secret")}
 	return u.String()

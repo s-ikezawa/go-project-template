@@ -14,9 +14,9 @@ import (
 const (
 	maxBodyBytes      = 1 << 20
 	maxRequestIDBytes = 128
-	// 1つの要求の処理にかけてよい時間。サーバーの WriteTimeout より短くする。WriteTimeout は接続を切るだけで、
+	// RequestTimeout は、1つの要求の処理にかけてよい時間。サーバーの WriteTimeout より短くする。WriteTimeout は接続を切るだけで、
 	// 処理は止まらず、相手に届いていないのに成功として記録される
-	requestTimeout = 20 * time.Second
+	RequestTimeout = 20 * time.Second
 )
 
 // middlewares は、すべての API に共通の処理を、外側から順に返す。
@@ -28,7 +28,7 @@ func middlewares(logger *slog.Logger) []echo.MiddlewareFunc {
 		accessLog(logger),
 		middleware.RecoverWithConfig(middleware.RecoverConfig{DisableStackAll: true}),
 		middleware.BodyLimit(maxBodyBytes),
-		middleware.ContextTimeout(requestTimeout),
+		middleware.ContextTimeout(RequestTimeout),
 	}
 }
 

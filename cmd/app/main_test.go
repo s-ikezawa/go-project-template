@@ -9,44 +9,54 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/s-ikezawa/go-project-template/internal/adapter/controller/restapi"
+	"github.com/s-ikezawa/go-project-template/internal/adapter/repository/memory"
+	"github.com/s-ikezawa/go-project-template/internal/domain"
 )
 
-func post(t *testing.T, handler http.Handler, path, body string) (status int, id, state string) {
+type orderResponse struct {
+	ID        string `json:"id"`
+	Status    string `json:"status"`
+	UnitPrice int    `json:"unit_price"`
+}
+
+func post(t *testing.T, handler http.Handler, path, body string) (status int, order orderResponse) {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	var res struct {
-		ID     string `json:"id"`
-		Status string `json:"status"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
+	if err := json.NewDecoder(rec.Body).Decode(&order); err != nil {
 		t.Fatal(err)
 	}
-	return rec.Code, res.ID, res.Status
+	return rec.Code, order
 }
 
 // 組み立てた全体で、在庫が足りなくなり、取り消すとまた注文できることを確かめる。
 func TestOrderFlow(t *testing.T) {
 	const all = `{"product_id":"sample","quantity":10}`
-	handler, err := newHandler("", slog.New(slog.DiscardHandler))
+	stock, err := domain.NewStock("sample", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := newHandler(memory.NewStore(stock), newPriceServer(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	status, id, _ := post(t, handler, "/orders", all)
-	if status != http.StatusCreated {
-		t.Fatalf("注文: status = %d, want %d", status, http.StatusCreated)
+	status, order := post(t, handler, "/orders", all)
+	if status != http.StatusCreated || order.UnitPrice != 350 {
+		t.Fatalf("注文: status = %d, 単価 %d, want %d, 単価 350", status, order.UnitPrice, http.StatusCreated)
 	}
-	if status, _, _ := post(t, handler, "/orders", all); status != http.StatusConflict {
+	if status, _ := post(t, handler, "/orders", all); status != http.StatusConflict {
 		t.Errorf("在庫がないときの注文: status = %d, want %d", status, http.StatusConflict)
 	}
-	if status, _, state := post(t, handler, "/orders/"+id+"/cancel", ""); status != http.StatusOK || state != "canceled" {
-		t.Errorf("取り消し: status = %d %q, want %d canceled", status, state, http.StatusOK)
+	if status, got := post(t, handler, "/orders/"+order.ID+"/cancel", ""); status != http.StatusOK || got.Status != "canceled" {
+		t.Errorf("取り消し: status = %d %q, want %d canceled", status, got.Status, http.StatusOK)
 	}
-	if status, _, _ := post(t, handler, "/orders", all); status != http.StatusCreated {
+	if status, _ := post(t, handler, "/orders", all); status != http.StatusCreated {
 		t.Errorf("取り消したあとの注文: status = %d, want %d", status, http.StatusCreated)
 	}
 }
@@ -100,14 +110,21 @@ func dial(ctx context.Context, listener net.Listener) (net.Conn, error) {
 	return d.DialContext(ctx, "tcp", listener.Addr().String())
 }
 
-func TestNewPrices(t *testing.T) {
+// newPriceServer は、いつも 350 円を返す価格サービスを立て、その URL を返す。
+func newPriceServer(t *testing.T) string {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if _, err := w.Write([]byte(`{"unit_price":350}`)); err != nil {
 			t.Error(err)
 		}
 	}))
 	t.Cleanup(server.Close)
-	for url, want := range map[string]int{"": 120, server.URL: 350} {
+	return server.URL
+}
+
+func TestNewPrices(t *testing.T) {
+	priceURL := newPriceServer(t)
+	for url, want := range map[string]int{"": 120, priceURL: 350} {
 		prices, err := newPrices(url)
 		if err != nil {
 			t.Fatal(err)
@@ -122,5 +139,9 @@ func TestNewServerHasTimeouts(t *testing.T) {
 	s := newServer(nil, slog.New(slog.DiscardHandler))
 	if s.ReadHeaderTimeout == 0 || s.ReadTimeout == 0 || s.WriteTimeout == 0 || s.IdleTimeout == 0 {
 		t.Errorf("時間の上限がない: %+v", s)
+	}
+	// 短いと、受けている要求を途中で切る
+	if s.WriteTimeout <= restapi.RequestTimeout || shutdownTimeout <= restapi.RequestTimeout {
+		t.Errorf("writeTimeout = %v, shutdownTimeout = %v, want どちらも %v より長い", s.WriteTimeout, shutdownTimeout, restapi.RequestTimeout)
 	}
 }

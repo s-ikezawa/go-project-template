@@ -95,7 +95,7 @@ mise exec -- go run ./cmd/app -price-url http://localhost:8081
 - `usecase.Store`の約束は、コメントに書いてあります。特に、同時に動いても在庫を超えて売らないようにします。PostgreSQLの初期設定で`SELECT`と`UPDATE`を並べるだけでは守れません。在庫だけでなく、注文の行もロックします。
 - 保存先のテストから`storetest.Run`を呼びます。`memory`と同じ確認が、本物のDBに対して動きます。DBが要るので、`//go:build integration`を付けます。
 - 保存した値は、`domain.ReconstructOrder`で注文に組み立て直します。`repository`とテスト以外で使うと、lintが落ちます。`domain.PlaceOrder`は、新しい注文を作るときだけ使います。
-- 接続は`cmd/app`の`run`で開き、`serve`から戻ったあとで閉じます。
+- 接続は`cmd/app`の`run`で開き、`serve`から戻ったあとで閉じます。`newHandler`は保存先を引数で受け取るので、`cmd/app`のテストは`memory`のまま動きます。
 - 読むだけの処理は、`InTx`を使いません。行をロックして、書き込みと待ち合います。`usecase`に、読み取り用の小さなインターフェースを別に作ります。
 - `SERIALIZABLE`でやり直すなら、回数は10回ほどにします。`storetest`は同時に30個動かすので、少ないと落ちます。
 - PostgreSQLは、NULや正しくないUTF-8を含む文字列をエラーにします。URLで受けた番号は、使える文字かどうかを先に確かめます。

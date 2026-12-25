@@ -24,14 +24,15 @@ var errAfterSave = errors.New("after save")
 func Run(t *testing.T, newStore func(t *testing.T, stock domain.Stock) usecase.Store) {
 	t.Helper()
 	tests := map[string]func(*testing.T, usecase.Store){
-		"保存したものを読める":        savesAndLoads,
-		"ないものは ErrNotFound": returnsNotFound,
-		"失敗したら何も保存しない":      discardsOnError,
-		"ほかの注文と在庫を変えない":     keepsOthers,
-		"中断したら何も保存しない":      discardsOnCancel,
-		"panic しても何も保存しない":  discardsOnPanic,
-		"同時に動いても在庫を超えない":    serializesReserve,
-		"同時に取り消しても1回だけ成功する": serializesCancel,
+		"保存したものを読める":         savesAndLoads,
+		"ないものは ErrNotFound":  returnsNotFound,
+		"失敗したら何も保存しない":       discardsOnError,
+		"ほかの注文と在庫を変えない":      keepsOthers,
+		"中断したら何も保存しない":       discardsOnCancel,
+		"途中の中断を ctx のエラーで返す": returnsCanceled,
+		"panic しても何も保存しない":   discardsOnPanic,
+		"同時に動いても在庫を超えない":     serializesReserve,
+		"同時に取り消しても1回だけ成功する":  serializesCancel,
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) { test(t, newStore(t, newStock(t, 10))) })
@@ -39,7 +40,8 @@ func Run(t *testing.T, newStore func(t *testing.T, stock domain.Stock) usecase.S
 }
 
 func savesAndLoads(t *testing.T, store usecase.Store) {
-	placed := newOrder(t, "o1")
+	// 数量と単価を取り違えたり、数量を保存し忘れたりすると見つかるように、違う値にする
+	placed := newOrderOf(t, "o1", 3)
 	canceled, err := placed.Cancel()
 	if err != nil {
 		t.Fatal(err)
@@ -151,6 +153,27 @@ func discardsOnCancel(t *testing.T, store usecase.Store) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// returnsCanceled は、中断をドライバー独自のエラーで返す実装を見つける。相手が切っただけで、こちらの失敗として記録される。
+func returnsCanceled(t *testing.T, store usecase.Store) {
+	for name, access := range map[string]func(context.Context, usecase.Tx) error{
+		"Order": func(ctx context.Context, tx usecase.Tx) error { _, err := tx.Order(ctx, "o1"); return err },
+		"Stock": func(ctx context.Context, tx usecase.Tx) error { _, err := tx.Stock(ctx, productID); return err },
+		"Save":  saveBoth(newOrder(t, "o1"), newStock(t, 9)),
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		err := store.InTx(ctx, func(ctx context.Context, tx usecase.Tx) error {
+			cancel()
+			if err := access(ctx, tx); !errors.Is(err, usecase.ErrNotFound) {
+				return err
+			}
+			return nil
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("%s の途中で中断した InTx() error = %v, want %v", name, err, context.Canceled)
+		}
 	}
 }
 
@@ -310,7 +333,12 @@ func newStock(t *testing.T, available int) domain.Stock {
 
 func newOrder(t *testing.T, id string) domain.Order {
 	t.Helper()
-	item, err := domain.NewItem(productID, 1)
+	return newOrderOf(t, id, 1)
+}
+
+func newOrderOf(t *testing.T, id string, quantity int) domain.Order {
+	t.Helper()
+	item, err := domain.NewItem(productID, quantity)
 	if err != nil {
 		t.Fatal(err)
 	}

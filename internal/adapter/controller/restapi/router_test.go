@@ -121,8 +121,7 @@ func TestRequestHasDeadline(t *testing.T) {
 	orders := usecase.NewOrders(store, fixedPrices(120), func() string { return "o1" })
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/orders/o1/cancel", http.NoBody)
 	restapi.New(orders, slog.New(slog.DiscardHandler)).ServeHTTP(httptest.NewRecorder(), req)
-	// サーバーの WriteTimeout は 30 秒、停止を待つ時間は 25 秒
-	if store.left <= 0 || store.left > 25*time.Second {
-		t.Errorf("期限までの時間 = %v, want 0 より長く 25 秒以下", store.left)
+	if store.left <= 0 || store.left > restapi.RequestTimeout {
+		t.Errorf("期限までの時間 = %v, want 0 より長く %v 以下", store.left, restapi.RequestTimeout)
 	}
 }
