@@ -18,6 +18,8 @@ linters:
     # エラーがあるのに nil を返し、失敗を成功として伝える間違いを止める。
     # 無視してよいエラーは、errors.Is で条件に書いて分ける
     - nilerr
+    # err2 を確かめたのに、nil だとわかっている err を返すような、変数の取り違えを止める
+    - nilnesserr
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
