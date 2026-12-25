@@ -21,6 +21,15 @@ cp go.mod .golangci.yml "$tmp/std/"
 # ないと、外部のライブラリをインポートする違反を読み込めず、depguard が1件も指摘しない
 if [[ -f go.sum ]]; then cp go.sum "$tmp/std/"; fi
 
+# 使わなくなった外部のライブラリの違反は、読み込めないので外す。残すと、depguard がほかの違反も指摘しなくなる
+while IFS= read -r file; do
+	import=$(sed -n 's/^import _ "\(.*\)"$/\1/p' "$file")
+	if [[ "${import%%/*}" == *.* ]] && ! go list "$import" >/dev/null 2>&1; then rm "$file"; fi
+done < <(find "$tmp/std" -name '*.go')
+
+# フォルダがないと、その component もないと見なされ、規則を緩めてもインポートが止まってしまう
+mkdir -p "$tmp/layers/cmd/app" "$tmp/layers/internal/gen/db"
+
 # 使い方: violate フォルダ ファイル名 インポートするフォルダ
 violate() {
 	mkdir -p "$tmp/layers/$1"
@@ -29,8 +38,9 @@ violate() {
 
 adapters=()
 for dir in internal/adapter/*/*/; do
-	if [[ -d "$dir" ]]; then adapters+=("${dir%/}"); fi
+	if [[ -d "$dir" && "$dir" != */testdata/* ]]; then adapters+=("${dir%/}"); fi
 done
+for from in ${adapters[@]+"${adapters[@]}"}; do violate "$from" bad_cmd.go cmd/app; done
 for to in ${adapters[@]+"${adapters[@]}"}; do
 	name=$(tr / _ <<<"${to#internal/adapter/}")
 	mkdir -p "$tmp/layers/$to"

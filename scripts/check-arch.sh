@@ -10,4 +10,12 @@ if [[ "$PWD/" == */testdata/* ]]; then
 	exit 1
 fi
 
-go-arch-lint check --output-color=false
+if ! go-arch-lint check --output-color=false; then
+	cat >&2 <<'EOF'
+
+- not attached: 決めていない場所に Go のファイルがあります。README の「フォルダの構成」にある場所へ移してください。
+  adapter を足したときは、.go-arch-lint.yml の components と deps に、memory と同じ形で書き足してください。
+- shouldn't depend on: 許していないインポートです。必要な処理は usecase にインターフェースを作り、adapter で実装し、cmd で渡してください。
+EOF
+	exit 1
+fi
