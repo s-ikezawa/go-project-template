@@ -61,7 +61,7 @@ forbid '_ = (err|[A-Za-z0-9]*Err)[0-9]*([^A-Za-z0-9_]|$)' \
 
 # godox は小文字も見るので、「// Todo は、やることの1件」という説明まで落とす。大文字だけを見る。
 # コメントの先頭か、区切りの記号が続くものに限る。「// TODOリストを返す」のような説明は通す
-forbid '(//|/\*)([[:space:]]*(TODO|FIXME|HACK|XXX)([[:space:]:(]|：|、|。|（|$)|.*[^A-Za-z0-9_](TODO|FIXME|HACK|XXX)(:|：|\(|（))' \
+forbid '(//|/\*)([[:space:]]*(TODO|FIXME|HACK|XXX)([[:space:]:(]|：|、|。|（|$)|.*[^A-Za-z0-9_.](TODO|FIXME|HACK|XXX)(:|：|\(|（))' \
 	'TODO などのコメントは残せません。今終わらせるか、残すことを人間に伝えて、コメントは消してください。'
 
 # golangci-lint は、ほかの形式の設定ファイルがあると、.golangci.yml より先に読む
@@ -110,7 +110,7 @@ fi
 # - TestMain が m.Run を呼ばないか、os.Exit(0) で終わると、失敗するテストがあっても ok と出る
 # - 名前が _test.go で終わらないファイルのテストは動かない
 status=0
-found_tests=$(search 'os\.Exit\(0\)|^func (TestMain\([a-z]+ \*testing\.M\)|(Test|Fuzz|Benchmark)[A-Za-z0-9_]*\([a-z]+ \*testing\.[TFB]\) *\{)') || status=$?
+found_tests=$(search 'os\.Exit\(0\)|^func (TestMain\([A-Za-z_]+ \*testing\.M\)|(Test|Fuzz|Benchmark)[A-Za-z0-9_]*\([a-z]+ \*testing\.[TFB]\) *\{)') || status=$?
 if ((status > 1)); then
 	echo "テストの検査を実行できませんでした（grep の終了コード: ${status}）" >&2
 	exit 1
@@ -121,15 +121,20 @@ while IFS= read -r line; do
 		continue
 	elif [[ "$line" == *'os.Exit(0)'* ]]; then
 		if [[ "$file" == *_test.go ]]; then
-			printf '%s\n\n%s\n\n' "$line" 'テストを os.Exit(0) で終わらせると、失敗が隠れます。TestMain では m.Run() を呼ぶだけにしてください。' >&2
+			printf '%s\n\n%s\n\n' "$line" 'テストを os.Exit(0) で終わらせると、失敗が隠れます。TestMain では m.Run() を呼ぶだけにし、子プロセスとして動かすテストは return で終わらせてください。' >&2
 			found=1
 		fi
 	elif [[ "$file" != *_test.go ]]; then
 		printf '%s\n\n%s\n\n' "$line" 'このテストは動きません。ファイルの名前を _test.go で終わらせてください。' >&2
 		found=1
-	elif [[ "$line" == *TestMain* ]] && ! grep -qE '\.Run\(\)' "$file"; then
-		printf '%s\n\n%s\n\n' "$line" 'TestMain が m.Run() を呼んでいないので、テストが1つも動きません。' >&2
-		found=1
+	elif [[ "$line" == *TestMain* ]]; then
+		# m.Run() を呼ぶか、goleak.VerifyTestMain(m) のように m を渡していればよい
+		m=${line#*TestMain(}
+		m=${m%% *}
+		if ! grep -qE "(^|[^A-Za-z0-9_.])$m\.Run\(\)|[(,] *$m *[,)]" "$file"; then
+			printf '%s\n\n%s\n\n' "$line" 'TestMain が m.Run() を呼んでいないので、テストが1つも動きません。' >&2
+			found=1
+		fi
 	fi
 done <<<"$found_tests"
 
