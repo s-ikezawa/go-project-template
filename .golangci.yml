@@ -1,0 +1,14 @@
+version: "2"
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+    - gci
+  settings:
+    gci:
+      # localmodule は go.mod のモジュール名を見るので、プロジェクトを作るたびに書き換えなくてよい
+      sections:
+        - standard
+        - default
+        - localmodule
