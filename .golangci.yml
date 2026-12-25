@@ -113,6 +113,10 @@ linters:
       # ファイルから読んだ中身を別のファイルに書くだけで落ちる。os.ReadFile などへの指摘は残す
       - linters: [gosec]
         text: 'G703: .*os\.WriteFile'
+      # テストでは、種を固定した乱数で同じ結果を再現する
+      - path: _test\.go$
+        linters: [gosec]
+        text: G404
   settings:
     unused:
       # 書き込むだけで、読まれないフィールドも止める
