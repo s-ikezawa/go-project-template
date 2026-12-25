@@ -140,12 +140,15 @@ linters:
         - "*.Set"
         - "*.Push"
         - "*.Pop"
-        # fmt・encoding・log/slog・database/sql が、渡された値から探して呼ぶメソッド。値で受けるのが正しい。
+        # fmt・errors・encoding・log/slog・database/sql が、渡された値から探して呼ぶメソッド。値で受けるのが正しい。
         # ポインターにそろえると、値で渡したときに呼ばれず、隠したはずの中身がそのまま外に出る
         - "*.String"
         - "*.GoString"
         - "*.Format"
         - "*.Error"
+        - "*.Unwrap"
+        - "*.Is"
+        - "*.As"
         - "*.LogValue"
         - "*.Value"
         - "*.IsZero"
