@@ -41,6 +41,19 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 2. 自分たちのデータを保存し、読み出すなら、`repository`。クラウドにあっても同じです
 3. ほかのサービスを呼ぶなら、`gateway`
 
+どのSDKを使うかではなく、何のために使うかで決めます。AWSなら、次のようになります。
+
+| 使い方 | 置き場所の例 |
+| --- | --- |
+| SQSのメッセージを受け取って処理する | `controller/sqsconsumer` |
+| DynamoDBに、自分たちのデータを保存する | `repository/dynamodb` |
+| S3に、自分たちのファイルを置く | `repository/s3` |
+| よその会社がS3に置いたファイルを取りに行く | `gateway/<相手の名前>` |
+| SESでメールを送る、SNSやSQSにメッセージを送る | `gateway/ses`、`gateway/sns`、`gateway/sqs` |
+| 認証情報やリージョンを読み込む、起動時にSecrets Managerから設定を読む | `cmd/app` |
+
+`gateway/aws`のように、1つにまとめません。`aws.Config`は`cmd`で1回だけ作り、各`adapter`に渡します。SDKのエラーは、`adapter`の中で`usecase.ErrNotFound`などに変えます。
+
 クリーンアーキテクチャの図との対応は、次のとおりです。
 
 | このテンプレート | 図での呼び名 |
