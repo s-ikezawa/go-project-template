@@ -82,6 +82,9 @@ linters:
     - fatcontext
     # slog の書き方をそろえる
     - sloglint
+    # DB の結果の閉じ忘れと、読み終えたあとの rows.Err() の確かめ忘れを止める
+    - sqlclosecheck
+    - rowserrcheck
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
