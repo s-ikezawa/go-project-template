@@ -12,6 +12,9 @@ linters:
     - govet
     # 標準ライブラリの誤用、決して成り立たない条件、非推奨の API など、幅広いバグを止める
     - staticcheck
+    # 包んだエラーを判定できなくなる書き方を止める。== や型アサーションではなく errors.Is・errors.As を使い、
+    # fmt.Errorf では %w で包む。元のエラーをあえて隠すときは、%s に err.Error() を渡す
+    - errorlint
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
