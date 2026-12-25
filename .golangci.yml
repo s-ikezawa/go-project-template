@@ -22,6 +22,9 @@ linters:
     - nilnesserr
     # 定数を足したのに、switch に処理を足し忘れる間違いを止める
     - exhaustive
+    # HTTP の応答の閉じ忘れを止める。閉じないと接続が使い回されず、たまり続ける。
+    # 本文を構造体に持たせると、あとで閉じていても落ちる。通信して resp.Body を返す関数を分けると通る
+    - bodyclose
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
