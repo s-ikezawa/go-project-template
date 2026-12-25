@@ -1,4 +1,5 @@
 amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
 
 // mise install を動かすと、mise.toml の postinstall が git に入れる
 hooks {
@@ -9,6 +10,13 @@ hooks {
     // コミットしない変更を退避し、コミットする内容だけを検査する
     stash = "git"
     steps {
+      // パスワードや鍵などの秘密を止める。一度プッシュすると、消しても履歴に残る
+      ["secrets"] = (Builtins.betterleaks) {
+        // コミットで増える行だけを見る
+        scan = "staged"
+        // betterleaks:allow や gitleaks:allow のコメントで黙らせるのを防ぐ
+        extra_args = List("--no-allow-signatures")
+      }
       ["format"] {
         glob = "**/*.go"
         fix = "golangci-lint fmt {{files}}"
