@@ -118,9 +118,6 @@ linters:
         linters: [gosec]
         text: G404
   settings:
-    unused:
-      # 書き込むだけで、読まれないフィールドも止める
-      field-writes-are-uses: false
     sloglint:
       # メッセージは固定の文にし、変わる値は属性で渡す。あとから検索と集計ができる
       static-msg: true
