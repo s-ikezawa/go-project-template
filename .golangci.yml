@@ -14,6 +14,12 @@ linters:
       # 「s := v.(string)」を止め、「s, ok := v.(string)」で成否を確かめさせる。前者は型が違うと panic する
       check-type-assertions: true
 
+issues:
+  # 指摘を省かずにすべて出す。初期設定では、同じ文面は3件、linter ごとに50件までしか出ず、
+  # 残りがあることも表示されない
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
 formatters:
   enable:
     - gofumpt
