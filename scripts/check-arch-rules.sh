@@ -44,6 +44,7 @@ for from in ${adapters[@]+"${adapters[@]}"}; do violate "$from" bad_cmd.go cmd/a
 for to in ${adapters[@]+"${adapters[@]}"}; do
 	name=$(tr / _ <<<"${to#internal/adapter/}")
 	mkdir -p "$tmp/layers/$to"
+	violate internal/gen/bad "bad_$name.go" "$to"
 	for from in internal/domain internal/usecase "${adapters[@]}"; do
 		if [[ "$from" != "$to" ]]; then
 			violate "$from" "bad_$name.go" "$to"

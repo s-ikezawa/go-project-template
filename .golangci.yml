@@ -113,10 +113,23 @@ linters:
       # テストは、共通化するより並べて書いた方が読みやすいことが多い
       - path: _test\.go$
         linters: [dupl]
+      # echo.MiddlewareFunc のように、関数を返す関数の中で要求の ctx を使うと、組み立てているだけの cmd の行が落ちる。
+      # 指摘のとおりに起動時の ctx を渡すと、かえって間違いになる。$1 のような無名関数を通る指摘だけを外す
+      - path: ^cmd/
+        linters: [contextcheck]
+        text: '->\S*\$\d'
       # 補助関数ではなく確認そのものなので、失敗した行をそのまま表示させる
-      - path: ^internal/usecase/storetest/
+      - path: ^internal/usecase/[^/]*test/
         linters: [thelper]
         text: should start from t.Helper
+      # logger を作るのは、cmd とテストだけ
+      - path: (^cmd/|_test\.go$)
+        linters: [forbidigo]
+        text: slog\.New\b
+      # 保存した値から組み立て直すのは、repository とテストだけ
+      - path: (^internal/adapter/repository/|_test\.go$)
+        linters: [forbidigo]
+        text: domain\.Reconstruct
       # time.Sleep の禁止は、テストだけ
       - path-except: _test\.go$
         linters: [forbidigo]
@@ -137,7 +150,7 @@ linters:
       # 使ってよいものだけを並べる。通信・DB・ファイルなどが要る処理は、usecase にインターフェースを作り、adapter で実装する。
       # 書いたものは前方一致で比べ、末尾の $ で完全一致になる。math と書くと math/rand まで許してしまう。
       # github.com/ は、このモジュール自身のため。ほかのホストに置くなら書き換える。外部のライブラリは .go-arch-lint.yml が止める。
-      # テストは、期待する結果をファイルから読むことなどがあるので除く。storetest は、テストから使う確認の道具
+      # テストは、期待する結果をファイルから読むことなどがあるので除く。storetest のように test で終わるフォルダは、テストから使う確認の道具なので除く
       rules:
         domain:
           list-mode: strict
@@ -161,7 +174,7 @@ linters:
             - unicode/utf8$
         usecase:
           list-mode: strict
-          files: ["**/internal/usecase/**", "!**/internal/usecase/storetest/**", "!$test"]
+          files: ["**/internal/usecase/**", "!**/internal/usecase/*test/**", "!$test"]
           allow:
             - github.com/
             - bytes$
@@ -264,7 +277,12 @@ linters:
         # sloglint の no-global は、slog.Default() で取り出した logger を見逃す
         - pattern: ^slog\.(Default|SetDefault)$
           msg: logger は引数で受け取る。作るのは cmd だけ
-        - pattern: ^log\.(Print|Fatal|Panic)(f|ln)?$
+        - pattern: ^slog\.New$
+          msg: logger は引数で受け取る。作るのは cmd だけ
+        # 保存した値から組み立て直す関数は、決まりを確かめない。例外は exclusions にある
+        - pattern: ^domain\.Reconstruct
+          msg: repository だけが使う。新しく作るときは domain.PlaceOrder などを使う
+        - pattern: ^log\.((Print|Fatal|Panic)(f|ln)?|Default|New|Output)$
           msg: log ではなく、引数で受け取った slog の logger を使う
         - pattern: ^time\.Sleep$
           msg: テストで時間を待たない。testing/synctest を使い、その中で時間を進めるには <-time.After(d) と書く

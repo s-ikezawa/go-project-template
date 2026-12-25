@@ -1,3 +1,3 @@
 package bad
 
-import _ "github.com/google/uuid"
+import _ "example.com/not/allowed"
