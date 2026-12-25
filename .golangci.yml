@@ -58,6 +58,8 @@ linters:
     - dupl
     # 今の Go でより短く書ける、古い書き方を止める
     - modernize
+    # 使う検査は settings で選ぶ
+    - gocritic
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
@@ -71,6 +73,11 @@ linters:
       - path: _test\.go$
         linters: [dupl]
   settings:
+    gocritic:
+      disable-all: true
+      enabled-checks:
+        # コメントアウトして残したコードを止める。前の版は git にある
+        - commentedOutCode
     dupl:
       # 比べる長さ。初期設定の 150 や 100 だと、20行ほどの、型だけが違う複製を見逃す
       threshold: 75
