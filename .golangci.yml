@@ -11,6 +11,8 @@ linters:
     errcheck:
       # 「_ = f()」や「v, _ := f()」も止める。初期設定の false だと、_ に代入するだけで検査を黙らせられる
       check-blank: true
+      # 「s := v.(string)」を止め、「s, ok := v.(string)」で成否を確かめさせる。前者は型が違うと panic する
+      check-type-assertions: true
 
 formatters:
   enable:
