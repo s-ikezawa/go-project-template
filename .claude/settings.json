@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "mise exec -C \"$CLAUDE_PROJECT_DIR\" -- golangci-lint fmt",
+            "command": "mise exec -C \"$(\"$CLAUDE_PROJECT_DIR/scripts/claude-root.sh\")\" -- golangci-lint fmt",
             "timeout": 60,
             "statusMessage": "Goのコードを整形しています"
           }

@@ -13,7 +13,8 @@ block() {
 	exit 2
 }
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || block "プロジェクトのフォルダに移動できませんでした"
+root=$("$(dirname "${BASH_SOURCE[0]}")/claude-root.sh") || block "プロジェクトのフォルダがわかりませんでした"
+cd "$root" || block "プロジェクトのフォルダに移動できませんでした"
 
 changes=$(git status --porcelain --untracked-files=normal) || block "git status を実行できませんでした"
 if [[ -z "$changes" ]]; then
