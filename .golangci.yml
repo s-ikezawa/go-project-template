@@ -103,6 +103,8 @@ linters:
           arguments:
             # 初期設定の util・common・misc・types などに足すもの
             - user-defined-bad-names: [helper, helpers, shared, utilities, miscellaneous]
+        # main と init 以外で os.Exit や log.Fatal を呼ぶのを止める。defer が動かず、テストもできない
+        - name: deep-exit
     gocognit:
       # 10 にすると、二重ループとエラー処理だけの、普通に読める関数まで落ちる
       min-complexity: 15
