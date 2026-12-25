@@ -79,4 +79,20 @@ if [[ -n "$bad" ]]; then
 	found=1
 fi
 
+# internal/gen は検査しないので、手で書いたコードを置かせない。目印は、Go が決めている生成コードの書き方
+if [[ -d internal/gen ]]; then
+	status=0
+	handwritten=$(find internal/gen -name '*.go' ! -type d -exec sh -c '
+		for file; do grep -qE "^// Code generated .* DO NOT EDIT\.[[:space:]]*$" "$file" || printf "%s\n" "$file"; done
+	' sh {} +) || status=$?
+	if ((status != 0)); then
+		echo "internal/gen の検査を実行できませんでした（find の終了コード: ${status}）" >&2
+		exit 1
+	fi
+	if [[ -n "$handwritten" ]]; then
+		printf '%s\n\n%s\n\n' "$handwritten" 'internal/gen には、道具が生成したコードだけを置けます。手で書いたコードは、ほかのフォルダへ移してください。' >&2
+		found=1
+	fi
+fi
+
 exit "$found"

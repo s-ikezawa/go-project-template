@@ -94,8 +94,9 @@ linters:
     - gomoddirectives
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
-    # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
+    # 本物の生成コードは internal/gen に置く。ここと formatters と scripts/go-files.sh で除いている
     generated: disable
+    paths: [^internal/gen/]
     rules:
       # 表を使うテストは、例を並べるだけで長くなる。行数だけを外し、文の数と複雑さは見る
       - path: _test\.go$
@@ -282,3 +283,4 @@ formatters:
   exclusions:
     # linters と同じ理由。片方だけだと、run が指摘する整形の崩れを fmt が直さない
     generated: disable
+    paths: [^internal/gen/]

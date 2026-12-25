@@ -4,8 +4,9 @@
 # 次のものは、go と golangci-lint も見ないので除く。
 # - 名前が . か _ で始まるものと、testdata。.claude には別の作業ツリーも入る
 # - ルートの vendor。ほかの場所の vendor は普通のパッケージなので除かない
+# 生成コードの internal/gen も除く。生成コードだけが入っていることは、check-forbidden.sh が確かめる
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-find . \( -name '.?*' -o -name '_*' -o -name testdata -o -path ./vendor \) -prune -o -name '*.go' ! -type d -print
+find . \( -name '.?*' -o -name '_*' -o -name testdata -o -path ./vendor -o -path ./internal/gen \) -prune -o -name '*.go' ! -type d -print

@@ -42,6 +42,8 @@ CIは入っていません。このテンプレートから作ったプロジェ
 
 時間のかかるテストや、外部のサービスが要るテストには、ファイルの先頭に`//go:build integration`を付けます。lintの対象にはなりますが、上のコマンドでは動きません。動かすときは`mise exec -- go test -tags integration ./...`を使います。`e2e`や`ignore`などのほかのタグは、検査されなくなるので使えません。タグを増やすときは、`.golangci.yml`の`build-tags`と`scripts/check-forbidden.sh`の`tags`の両方に足してください。
 
+sqlcやtemplなどの道具が生成したコードは、`internal/gen`の下に置きます。ここだけは検査も整形もしません。手で書いたコードを置くと、`mise run lint`が落ちます。
+
 ## 検査に落ちたら
 
 コードを直してください。`//nolint`や`#nosec`など、検査を黙らせるコメントは、理由を書いても使えません。
