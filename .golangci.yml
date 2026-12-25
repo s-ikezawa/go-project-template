@@ -1,5 +1,11 @@
 version: "2"
 
+run:
+  # //go:build integration を付けたテストも検査する。書かないと、タグの付いたファイルは検査されずに通る。
+  # タグはこれだけを使う。増やすときは、ここにも足す
+  build-tags:
+    - integration
+
 linters:
   # 採用したものだけを動かす。初期設定の standard だと、選んだ理由のない linter も動き、
   # golangci-lint の版を上げたときに中身が変わりうる
