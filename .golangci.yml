@@ -19,6 +19,8 @@ issues:
   # 残りがあることも表示されない
   max-issues-per-linter: 0
   max-same-issues: 0
+  # 同じ行の指摘もすべて出す。初期設定の true だと1行に1件だけになり、ほかの linter の指摘が隠れる
+  uniq-by-line: false
 
 formatters:
   enable:
