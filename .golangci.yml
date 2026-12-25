@@ -80,6 +80,8 @@ linters:
     - containedctx
     # ループの中で context を重ねて包み続けるのを止める
     - fatcontext
+    # slog の書き方をそろえる
+    - sloglint
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
@@ -97,6 +99,11 @@ linters:
         linters: [forbidigo]
         text: time\.Sleep
   settings:
+    sloglint:
+      # メッセージは固定の文にし、変わる値は属性で渡す。あとから検索と集計ができる
+      static-msg: true
+      # ctx があるところでは InfoContext などに渡す
+      context: scope
     recvcheck:
       # MarshalJSON は値、UnmarshalJSON はポインターが正しいので、組み込みの例外を使う
       disable-builtin: false
