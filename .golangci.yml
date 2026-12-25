@@ -44,11 +44,23 @@ linters:
     - unused
     # 代入したのに使われない値を止める。1つ目の err を確かめず、2つ目の結果で上書きするような間違いも見つかる
     - ineffassign
+    # 長すぎる関数を止める
+    - funlen
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
     generated: disable
+    rules:
+      # 表を使うテストは、例を並べるだけで長くなる。行数だけを外し、文の数と複雑さは見る
+      - path: _test\.go$
+        linters: [funlen]
+        text: is too long
   settings:
+    funlen:
+      lines: 60
+      # exhaustive が全部の case を書かせるので、これより小さくすると、種類の多い定数の switch と両立しない
+      statements: 50
+      ignore-comments: true
     gosec:
       excludes:
         # コードに書いた秘密。tokenURL のような名前の URL まで落ちる。秘密は専用の道具で調べる
