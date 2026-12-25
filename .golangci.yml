@@ -64,6 +64,8 @@ linters:
     - gochecknoglobals
     # init 関数を止める。import しただけで動くので、いつ何が起きるかを追いにくい
     - gochecknoinits
+    # 使ってほしくない関数を止める。一覧は settings にある
+    - forbidigo
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
@@ -76,7 +78,23 @@ linters:
       # テストは、共通化するより並べて書いた方が読みやすいことが多い
       - path: _test\.go$
         linters: [dupl]
+      # time.Sleep の禁止は、テストだけ
+      - path-except: _test\.go$
+        linters: [forbidigo]
+        text: time\.Sleep
   settings:
+    forbidigo:
+      # 別名で import しても見つける
+      analyze-types: true
+      forbid:
+        - pattern: ^(fmt\.Print(f|ln)?|print|println)$
+          msg: デバッグ出力を残さない。記録は slog、出力は io.Writer を受け取って fmt.Fprint を使う
+        - pattern: ^context\.TODO$
+          msg: 呼び出し元の ctx を渡す
+        - pattern: ^time\.Sleep$
+          msg: テストで時間を待たない。testing/synctest を使う
+        - pattern: ^testing\.(common|T|B|F|TB)\.Skip(f|Now)?$
+          msg: テストを飛ばさずに直す。外部のサービスが要るなら integration タグを付ける
     gocritic:
       disable-all: true
       enabled-checks:
