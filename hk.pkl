@@ -1,6 +1,6 @@
 amends "hk:/Config.pkl"
 
-// 使うには、クローンするたびに mise exec -- hk install --mise を1度動かす
+// mise install を動かすと、mise.toml の postinstall が git に入れる
 hooks {
   ["pre-commit"] {
     fix = true

@@ -3,6 +3,10 @@ go = "1.27.5"
 golangci-lint = "2.16.0"
 hk = "2.18.0"
 
+[hooks]
+# クローンしたあとの mise install で、コミット前の検査（hk.pkl）を git に入れる。何度動いても重ならない
+postinstall = "hk install --mise"
+
 [tasks.lint]
 description = "Goのコードを検査する"
 # 設定名の間違いは golangci-lint run では見つからず、検査が黙って効かなくなるので、先に config verify で確かめる。
