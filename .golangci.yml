@@ -314,8 +314,9 @@ issues:
 
 formatters:
   enable:
+    # goimports は使わない。足りない import を推測で足すので、HTML を返すコードに、エスケープしない text/template が
+    # 黙って入ることがある。書きかけの import も消す。過不足はコンパイルエラーでわかる
     - gofumpt
-    - goimports
     - gci
   settings:
     gci:
