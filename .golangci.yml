@@ -54,6 +54,8 @@ linters:
     - unparam
     # 値もエラーも nil で返すのを止める。呼ぶ側が値の nil を確かめ忘れる。見つからないことは、エラーか bool で伝える
     - nilnil
+    # コピーして増やしたコードを止める
+    - dupl
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
@@ -63,7 +65,13 @@ linters:
       - path: _test\.go$
         linters: [funlen]
         text: is too long
+      # テストは、共通化するより並べて書いた方が読みやすいことが多い
+      - path: _test\.go$
+        linters: [dupl]
   settings:
+    dupl:
+      # 比べる長さ。初期設定の 150 や 100 だと、20行ほどの、型だけが違う複製を見逃す
+      threshold: 75
     revive:
       rules:
         # if や for の深い入れ子を止める。早めに return するか、中身を関数に分ける
