@@ -60,8 +60,8 @@ linters:
       check: [switch]
       # default があっても漏れを許さない。足した定数が default に黙って流れるのを止める（初期設定と同じ値だが、要なので明示する）
       default-signifies-exhaustive: false
-      # 土日だけを調べるような switch で、すべての曜日や型の種類を書かせない
-      ignore-constants: ['^(reflect|time)\.']
+      # 標準ライブラリの定数は全部を書かせない。土日だけを調べる switch や、100個を超える syscall のエラー番号など
+      ignore-constants: ['^(reflect|time|syscall|go/token|net/http)\.']
     staticcheck:
       checks:
         # バグを見つける検査。初期設定では S・ST・QF の多くも動くが、種類ごとに理由を確かめて足す。
