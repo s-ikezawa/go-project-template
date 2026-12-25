@@ -7,6 +7,10 @@ linters:
   enable:
     # エラーの無視を止める。Go ではエラーを捨ててもコンパイルが通り、失敗したまま処理が進む
     - errcheck
+  exclusions:
+    # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
+    # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
+    generated: disable
   settings:
     errcheck:
       # 「_ = f()」や「v, _ := f()」も止める。初期設定の false だと、_ に代入するだけで検査を黙らせられる
@@ -34,3 +38,6 @@ formatters:
         - standard
         - default
         - localmodule
+  exclusions:
+    # linters と同じ理由。片方だけだと、run が指摘する整形の崩れを fmt が直さない
+    generated: disable
