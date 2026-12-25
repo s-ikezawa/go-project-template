@@ -3,8 +3,9 @@
 # 規則を緩めたときや、道具の版を上げて動きが変わったときに見つかる。
 #
 # - testdata/arch/layers  .go-arch-lint.yml が止めるもの
-# - testdata/arch/std     .golangci.yml の depguard が止めるもの
-# 1つのファイルに、違反するインポートを1つだけ書く。MODULE は、go.mod のモジュール名に置き換わる。
+# - testdata/arch/std     .golangci.yml が止めるもの
+#   bad_call_*.go は、インポートではなく呼び出しの違反。落ちる行の末尾に「// want 出るはずの文」と書く
+# そのほかの bad*.go には、違反するインポートを1つだけ書く。MODULE は、go.mod のモジュール名に置き換わる。
 # adapter をインポートする違反は、今ある adapter から作るので、adapter を足しても書き足さなくてよい
 set -euo pipefail
 
@@ -68,6 +69,13 @@ while IFS= read -r file; do
 	import=$(sed -n 's/^import _ "\(.*\)"$/\1/p' "$file")
 	hit=0
 	case "$file" in
+	*/bad_call_*.go)
+		import=''
+		want=$(grep -n '// want ' "$file" || true)
+		text=${want##*// want }
+		found=$(grep -F -- "$text" <<<"$std" || true)
+		if [[ -n "$want" && $'\n'"$found" == *$'\n'"$path:${want%%:*}:"* ]]; then hit=1; fi
+		;;
 	"$tmp"/std/*)
 		if [[ $'\n'"$std" == *$'\n'"$path:3:8: import '$import' is not allowed from list"* ]]; then hit=1; fi
 		;;
@@ -79,17 +87,17 @@ while IFS= read -r file; do
 		;;
 	esac
 	if ((hit == 0)); then
-		echo "止まるはずの違反が通りました: $path が $import をインポート" >&2
+		echo "止まるはずの違反が通りました: $path${import:+ が $import をインポート}" >&2
 		failed=1
 	fi
-done < <(find "$tmp/layers" "$tmp/std" -name '*.go' | sort)
+done < <(find "$tmp/layers" "$tmp/std" -name 'bad*.go' | sort)
 
 if ((count == 0)); then
 	echo "確かめる違反が1つもありません: $root/testdata/arch" >&2
 	exit 1
 fi
 if ((failed == 1)); then
-	printf '\n%s\n\n' '構成の規則が効いていません。.go-arch-lint.yml か .golangci.yml の depguard を緩めたなら、元に戻してください。
+	printf '\n%s\n\n' '構成の規則が効いていません。.go-arch-lint.yml か .golangci.yml を緩めたなら、元に戻してください。
 違反のコードを読み込めなかったときも、ここに来ます。次に、道具の出力から、正しく止まった分を除いて出します。' >&2
 	grep -vE "shouldn't depend on|not attached to any component|is not allowed from list" <<<"$layers"$'\n'"$std" >&2 || true
 	exit 1

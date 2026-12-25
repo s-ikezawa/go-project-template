@@ -119,20 +119,24 @@ linters:
         linters: [contextcheck]
         text: '->\S*\$\d'
       # 「本文を読む、usecase を呼ぶ、JSON を返す」という形は、どの処理でも同じになる。共通化すると、かえって読みにくい。
-      # usecase の「読む、変える、保存する」は、同じ種類のものどうしなら update(ctx, id, func(Order) (Order, error)) のような
-      # 関数にまとめられるので、外さない
-      - path: ^internal/adapter/controller/
+      # usecase の「読む、変える、保存する」と、repository の「項目を写して保存する」も同じ。会員とクーポンのように
+      # 関係のないものどうしでも落ち、generic 関数に分けても、メソッドを1文にするまで落ち続ける
+      - path: ^internal/(adapter/(controller|repository)|usecase)/
         linters: [dupl]
       # 補助関数ではなく確認そのものなので、失敗した行をそのまま表示させる
-      - path: ^internal/usecase/[^/]*test/
+      - path: ^internal/usecase/(.+/)?storetest/
         linters: [thelper]
         text: should start from t.Helper
       # logger を作るのと、環境変数を読むのは、cmd とテストだけ
-      - path: (^cmd/|^internal/usecase/[^/]*test/|_test\.go$)
+      - path: (^cmd/|^internal/usecase/(.+/)?storetest/|_test\.go$)
         linters: [forbidigo]
-        text: (slog\.New|os\.(Getenv|LookupEnv|Environ))\b
-      # 保存した値から組み立て直すのは、repository とテストだけ
-      - path: (^internal/adapter/repository/|^internal/usecase/[^/]*test/|_test\.go$)
+        text: (slog\.New|os\.(Getenv|LookupEnv|Environ|ExpandEnv)|syscall\.(Getenv|Environ))\b
+      # 処理の始まりの ctx を作るのは、cmd だけ。テストは usetesting が見る
+      - path: (^cmd/|_test\.go$)
+        linters: [forbidigo]
+        text: context\.Background\b
+      # 保存した値から組み立て直すのは、repository とテストだけ。domain の中では、部品の Reconstruct を呼んで全体を組み立てる
+      - path: (^internal/(domain|adapter/repository)/|^internal/usecase/(.+/)?storetest/|_test\.go$)
         linters: [forbidigo]
         text: \.Reconstruct
       # time.Sleep の禁止は、テストだけ
@@ -155,7 +159,8 @@ linters:
       # 使ってよいものだけを並べる。通信・DB・ファイルなどが要る処理は、usecase にインターフェースを作り、adapter で実装する。
       # 書いたものは前方一致で比べ、末尾の $ で完全一致になる。math と書くと math/rand まで許してしまう。
       # github.com/ は、このモジュール自身のため。ほかのホストに置くなら書き換える。外部のライブラリは .go-arch-lint.yml が止める。
-      # テストは、期待する結果をファイルから読むことなどがあるので除く。storetest のように test で終わるフォルダは、テストから使う確認の道具なので除く
+      # テストは、期待する結果をファイルから読むことなどがあるので除く。storetest は、テストから使う確認の道具なので除く。
+      # *test/ と広く書くと、contest のような業務のフォルダまで外れる
       rules:
         # 名前は、落ちたときの文に出る。「.」は使えない
         domain（計算だけのものは depguard の一覧に足せる。通信やファイルは adapter に移す）:
@@ -180,7 +185,7 @@ linters:
             - unicode/utf8$
         usecase（計算だけのものは depguard の一覧に足せる。通信やファイルは adapter に移す）:
           list-mode: strict
-          files: ["**/internal/usecase/**", "!**/internal/usecase/*test/**", "!$test"]
+          files: ["**/internal/usecase/**", "!**/internal/usecase/storetest/**", "!**/internal/usecase/**/storetest/**", "!$test"]
           allow:
             - github.com/
             - bytes$
@@ -211,7 +216,7 @@ linters:
             - pkg: github.com/labstack/echo
               desc: HTTP の要求を受ける処理は internal/adapter/controller に置く
             - pkg: net/http
-              desc: ほかのサービスを呼ぶ処理は internal/adapter/gateway に、HTTP の入り口は internal/adapter/controller に置く
+              desc: ほかのサービスを呼ぶ処理は internal/adapter/gateway に、HTTP の入り口は internal/adapter/controller に置く。http.DetectContentType のような計算だけのものは、結果を引数で受け取る
         cmd:
           list-mode: lax
           files: ["**/cmd/**", "!$test"]
@@ -286,6 +291,9 @@ linters:
           msg: デバッグ出力を残さない。記録は slog、出力は io.Writer を受け取って fmt.Fprint を使う
         - pattern: ^context\.TODO$
           msg: 呼び出し元の ctx を渡す
+        # Echo の処理では、contextcheck が見つけない。要求の時間の上限も、相手が切ったときの中断も効かなくなる
+        - pattern: ^context\.Background$
+          msg: 呼び出し元の ctx を渡す（Echo では c.Request().Context()）。応答のあとも続けるなら context.WithoutCancel を使う
         # sloglint の no-global は、slog.Default() で取り出した logger を見逃す
         - pattern: ^slog\.(Default|SetDefault)$
           msg: logger は引数で受け取る。作るのは cmd だけ
@@ -296,7 +304,7 @@ linters:
         - pattern: ^\w+\.Reconstruct
           pkg: /internal/domain(/|$)
           msg: repository だけが使う。新しく作るときは domain.PlaceOrder などを使う
-        - pattern: ^os\.(Getenv|LookupEnv|Environ)$
+        - pattern: ^(os\.(Getenv|LookupEnv|Environ|ExpandEnv)|syscall\.(Getenv|Environ))$
           msg: 環境変数は cmd で読み、必要な値を引数で渡す
         - pattern: ^log\.((Print|Fatal|Panic)(f|ln)?|Default|New|Output)$
           msg: log ではなく、引数で受け取った slog の logger を使う
