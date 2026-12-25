@@ -14,9 +14,13 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 root=$PWD
 
+# 親のフォルダに go.work があると、ほかのモジュールの名前が返る
+export GOWORK=off
 module=$(go list -m)
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+# 最後まで進んだときだけ成功にする。macOS の bash 3.2 は、変数の間違いなどで途中で終わっても、trap があると成功を返す
+status=1
+trap 'rm -rf "$tmp"; exit "$status"' EXIT
 
 cp -R testdata/arch/layers testdata/arch/std "$tmp/"
 cp go.mod .go-arch-lint.yml "$tmp/layers/"
@@ -27,7 +31,10 @@ if [[ -f go.sum ]]; then cp go.sum "$tmp/std/"; fi
 # 使わなくなった外部のライブラリの違反は、読み込めないので外す。残すと、depguard がほかの違反も指摘しなくなる
 while IFS= read -r file; do
 	import=$(sed -n 's/^import _ "\(.*\)"$/\1/p' "$file")
-	if [[ "${import%%/*}" == *.* ]] && ! go list "$import" >/dev/null 2>&1; then rm "$file"; fi
+	if [[ "${import%%/*}" == *.* ]] && ! go list "$import" >/dev/null 2>&1; then
+		echo "go.mod にないので確かめません: ${file#"$tmp"/std/}（${import}）"
+		rm "$file"
+	fi
 done < <(find "$tmp/std" -name '*.go')
 
 # フォルダがないと、その component もないと見なされ、規則を緩めてもインポートが止まってしまう
@@ -109,3 +116,4 @@ if [[ -n "$passed" ]]; then
 	exit 1
 fi
 echo "構成の規則: わざと破った ${count} 件が、すべて止まりました"
+status=0

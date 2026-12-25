@@ -10,6 +10,8 @@ if (($# != 1)) || [[ "$1" != ?*.?*/?* ]]; then
 	exit 2
 fi
 
+# 親のフォルダに go.work があると、ほかのモジュールの名前が返る
+export GOWORK=off
 OLD=$(go list -m)
 NEW=$1
 export OLD NEW

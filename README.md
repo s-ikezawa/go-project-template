@@ -94,7 +94,7 @@ mise exec -- go run ./cmd/app -price-url http://localhost:8081
 
 - `usecase.Store`の約束は、コメントに書いてあります。特に、同時に動いても在庫を超えて売らないようにします。PostgreSQLの初期設定で`SELECT`と`UPDATE`を並べるだけでは守れません。在庫だけでなく、注文の行もロックします。
 - 保存先のテストから`storetest.Run`を呼びます。業務ごとに分けるときも、フォルダ名は`internal/usecase/<業務>/storetest`のように`storetest`にします。ほかの名前だと、lintが落ちます。`memory`と同じ確認が、本物のDBに対して動きます。DBが要るので、`//go:build integration`を付けます。
-- 保存した値は、`domain.ReconstructOrder`で注文に組み立て直します。`repository`とテスト以外で使うと、lintが落ちます。`domain.PlaceOrder`は、新しい注文を作るときだけ使います。
+- 保存した値は、`domain.ReconstructOrder`で注文に組み立て直します。`repository`とテスト以外で使うと、lintが落ちます。名前で見分けるので、組み立て直す関数の名前は`Reconstruct`で始めます。`domain.PlaceOrder`は、新しい注文を作るときだけ使います。
 - 接続は`cmd/app`の`run`で開き、`serve`から戻ったあとで閉じます。`newHandler`は保存先を引数で受け取るので、`cmd/app`のテストは`memory`のまま動きます。
 - 読むだけの処理は、`InTx`を使いません。行をロックして、書き込みと待ち合います。`usecase`に、読み取り用の小さなインターフェースを別に作ります。
 - `SERIALIZABLE`でやり直すなら、回数は10回ほどにします。`storetest`は同時に30個動かすので、少ないと落ちます。
@@ -115,7 +115,7 @@ mise exec -- go run ./cmd/app -price-url http://localhost:8081
 
 `adapter`を足すときは、`.go-arch-lint.yml`の`components`と`deps`に、`memory`と同じ形で1つずつ書き足します。
 
-`domain`と`usecase`では、テストでも外部のライブラリを使えません。テストの偽物は、`internal/usecase/order_test.go`の`fakeStore`のように、手で小さく書きます。モックを生成して置く場所は、用意していません。
+`domain`と`usecase`では、テストでも外部のライブラリを使えません。テストの偽物は、`internal/usecase/order_test.go`の`fakeStore`のように、手で小さく書きます。テスト用の部品は、`storetest`のほかは`_test.go`に置きます。モックを生成して置く場所は、用意していません。
 
 規則を緩めると、`testdata/arch`のわざと破ったコードが通るようになり、`mise run lint`が落ちます。正しいコードの例（`ok*.go`）が止まるようになったときも、落ちます。
 
@@ -133,7 +133,7 @@ HTTPのフレームワークは[Echo](https://echo.labstack.com/) v5です。知
 | 認証 | トークンの取り出しは`restapi`のミドルウェア、確認の方法は`usecase`のインターフェースと`gateway` |
 | 「この人が取り消してよいか」などの権限 | `usecase`か`domain` |
 
-Echoをやめるときに書き直すのは、`restapi`だけです。
+Echoをやめるときに書き直すコードは、`restapi`だけです。`.golangci.yml`の`github.com/labstack/echo`（3か所）と、`testdata/arch/std`の`bad_echo.go`（3つ）も、新しいフレームワークの名前に替えます。替えないと、`cmd`や`gateway`で使っても止まりません。
 
 ## 検査が動くところ
 

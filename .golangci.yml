@@ -164,7 +164,7 @@ linters:
       # *test/ と広く書くと、contest のような業務のフォルダまで外れる
       rules:
         # 名前は、落ちたときの文に出る。「.」は使えない
-        domain（計算だけのものは depguard の一覧に足せる。JSON、通信、ファイルは adapter に移す）:
+        domain（計算だけのものは depguard の一覧に足せる。JSON、通信、ファイルは adapter に、テスト用の部品はテストのファイルに移す）:
           list-mode: strict
           files: ["**/internal/domain/**", "!$test"]
           allow:
@@ -184,7 +184,7 @@ linters:
             - time$
             - unicode$
             - unicode/utf8$
-        usecase（計算だけのものは depguard の一覧に足せる。JSON、通信、ファイルは adapter に移す）:
+        usecase（計算だけのものは depguard の一覧に足せる。JSON、通信、ファイルは adapter に、テスト用の部品はテストのファイルに移す）:
           list-mode: strict
           files: ["**/internal/usecase/**", "!**/internal/usecase/storetest/**", "!**/internal/usecase/**/storetest/**", "!$test"]
           allow:
@@ -217,7 +217,7 @@ linters:
             - pkg: github.com/labstack/echo
               desc: HTTP の要求を受ける処理は internal/adapter/controller に置く
             - pkg: net/http
-              desc: ほかのサービスを呼ぶ処理は internal/adapter/gateway に、HTTP の入り口は internal/adapter/controller に置く。http.DetectContentType のような計算だけのものは、結果を引数で受け取る
+              desc: ほかのサービスを呼ぶ処理は internal/adapter/gateway に、HTTP の入り口は internal/adapter/controller に置く。http.DetectContentType のような計算だけのものは、結果を引数で受け取る。自分たちのデータなら repository のままでよく、状態コードは SDK の判定関数か、このパッケージの定数で比べる
         cmd:
           list-mode: lax
           files: ["**/cmd/**", "!$test"]
@@ -302,7 +302,7 @@ linters:
           msg: logger は引数で受け取る。作るのは cmd だけ
         # 保存した値から組み立て直す関数は、決まりを確かめない。例外は exclusions にある
         # internal/domain/member のように分けても効くように、パッケージの場所で見分ける
-        - pattern: ^(\w+\.)+Reconstruct
+        - pattern: ^(\w+\.)+Reconstruct([A-Z]\w*)?$
           pkg: /internal/domain(/|$)
           msg: repository だけが使う。新しく作るときは domain.PlaceOrder などを使う
         - pattern: ^(os\.(Getenv|LookupEnv|Environ|ExpandEnv)|syscall\.(Getenv|Environ))$

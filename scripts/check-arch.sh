@@ -16,7 +16,8 @@ if ! go-arch-lint check --output-color=false; then
 - not attached: 決めていない場所に Go のファイルがあります。README の「フォルダの構成」にある場所へ移してください。
   adapter を足したときは、.go-arch-lint.yml の components と deps に、memory と同じ形で書き足してください。
   node_modules など、道具が置いた他人のコードなら、そのフォルダを .go-arch-lint.yml の exclude に足してください。
-- shouldn't depend on: 許していないインポートです。必要な処理は usecase にインターフェースを作り、adapter で実装し、cmd で渡してください。
+- shouldn't depend on: 許していないインポートです。足したばかりの adapter なら、deps に自分の名前と usecase、domain、gen があるかを確かめてください。
+  必要な処理は usecase にインターフェースを作り、adapter で実装し、cmd で渡してください。
   domain と usecase は、テストでも外部のライブラリを使えません。比較は標準ライブラリで書いてください。
 EOF
 	exit 1
