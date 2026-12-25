@@ -85,6 +85,10 @@ linters:
     # DB の結果の閉じ忘れと、読み終えたあとの rows.Err() の確かめ忘れを止める
     - sqlclosecheck
     - rowserrcheck
+    # time.Duration どうしの掛け算を止める。単位が二重にかかる
+    - durationcheck
+    # go.mod に残した、手元のフォルダを指す replace を止める
+    - gomoddirectives
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
