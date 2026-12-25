@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# golangci-lint では止められない書き方を、Go のファイルの文字列から探して止める。
+# 文字列リテラルの中でも落とす。書き方を1つずつ見分けるより、単純で漏れにくい。
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+found=0
+
+# 使い方: forbid [grep のオプション] パターン 直し方
+forbid() {
+	local message=${*: -1}
+	# grep の終了コードは、0 があった、1 がなかった、2 以上が失敗。失敗を「なかった」と取り違えない
+	local status=0
+	grep -rnaE --include='*.go' "${@:1:$#-1}" . || status=$?
+	case "$status" in
+	0)
+		printf '\n%s\n\n' "$message" >&2
+		found=1
+		;;
+	1) ;;
+	*)
+		echo "禁止した書き方の検査を実行できませんでした（grep の終了コード: ${status}）" >&2
+		exit 1
+		;;
+	esac
+}
+
+# lint の指摘を黙らせるコメント。理由があっても禁止する。
+# nolintlint では守りきれない。「//nolint:errcheck,nolintlint」で nolintlint 自身を黙らせられる。
+# //lint: は unused を、//exhaustive は exhaustive を、#nosec と gosec:disable は gosec を、
+# revive:disable は revive を黙らせる。独自の書き方を持つ linter を足すときは、ここにも足す
+forbid -i 'nolint|//lint:|//exhaustive|#nosec|gosec:disable|revive:disable' \
+	'lint を黙らせるコメントは使えません。指摘されたコードを直してください。
+本当に例外が必要なときは、自分で除外を足さず、理由を添えて人間に相談してください。
+例外は .golangci.yml の linters.exclusions.rules に、パスと linter を絞って書きます。'
+
+exit "$found"
