@@ -105,6 +105,10 @@ linters:
       - path-except: _test\.go$
         linters: [forbidigo]
         text: time\.Sleep
+      # コマンドの引数で受けたファイルやコマンドを使うのは、正しい動作。cmd/ だけで許す
+      - path: ^cmd/
+        linters: [gosec]
+        text: G70[23]
   settings:
     unused:
       # 書き込むだけで、読まれないフィールドも止める
