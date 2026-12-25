@@ -131,8 +131,9 @@ linters:
       # MarshalJSON は値、UnmarshalJSON はポインターが正しいので、組み込みの例外を使う
       disable-builtin: false
       # 書き込むのでポインターにするしかない、標準ライブラリのインターフェースのメソッド。
-      # sql.Scanner、flag.Value、container/heap
-      exclusions: ["*.Scan", "*.Set", "*.Push", "*.Pop"]
+      # sql.Scanner、flag.Value、container/heap。
+      # slog.LogValuer の LogValue は逆に値にする。ポインターだと、値で渡したときに呼ばれず、隠したい中身がログに出る
+      exclusions: ["*.Scan", "*.Set", "*.Push", "*.Pop", "*.LogValue"]
     nakedret:
       # 短い関数でも許さない
       max-func-lines: 0
