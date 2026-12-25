@@ -17,6 +17,9 @@ linters:
   settings:
     govet:
       # 初期設定で動く検査に足すもの
+      # 次の2つは試したうえで見送った
+      # - shadow: 「if err := f(); err != nil」のような普通の書き方まで落ちる
+      # - fieldalignment: バグではなくメモリの節約。読みやすい並び順を崩してまで直さない
       enable:
         # 必ず nil になる値の参照と、結果が決まっている nil の条件を止める
         - nilness
