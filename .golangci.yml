@@ -48,6 +48,8 @@ linters:
     - funlen
     # 分岐やループが絡み、読んで追いにくい関数を止める
     - gocognit
+    # 使う規則は settings で選ぶ
+    - revive
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
@@ -58,6 +60,11 @@ linters:
         linters: [funlen]
         text: is too long
   settings:
+    revive:
+      rules:
+        # if や for の深い入れ子を止める。早めに return するか、中身を関数に分ける
+        - name: max-control-nesting
+          arguments: [3]
     gocognit:
       # 10 にすると、二重ループとエラー処理だけの、普通に読める関数まで落ちる
       min-complexity: 15
