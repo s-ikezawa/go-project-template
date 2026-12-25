@@ -33,4 +33,11 @@ hooks {
       }
     }
   }
+  // 衝突のない git merge は、pre-commit を呼ばない。別々には正しい変更が、合わせると壊れることがある
+  ["pre-merge-commit"] {
+    steps {
+      ["lint"] { check = "mise run lint" }
+      ["test"] { check = "mise run test:cached" }
+    }
+  }
 }
