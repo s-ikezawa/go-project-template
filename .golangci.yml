@@ -28,6 +28,9 @@ linters:
     # context を渡さない通信・DB・外部コマンドを止める。渡さないと、相手が応答しないときに中断できない。
     # テストでは t.Context() を渡す
     - noctx
+    # 受け取った ctx を使わず、context.Background() などを新しく作って渡すのを止める。
+    # 後片付けのように中断から切り離したいときは、context.WithoutCancel(ctx) を使う
+    - contextcheck
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
