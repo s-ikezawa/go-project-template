@@ -138,7 +138,8 @@ linters:
       # 保存した値から組み立て直すのは、repository とテストだけ。domain の中では、部品の Reconstruct を呼んで全体を組み立てる
       - path: (^internal/(domain|adapter/repository)/|^internal/usecase/(.+/)?storetest/|_test\.go$)
         linters: [forbidigo]
-        text: \.Reconstruct
+        # 同じパッケージの中の呼び出しは「.」が付かないので、名前ではなく msg で見分ける
+        text: repository だけが使う
       # time.Sleep の禁止は、テストだけ
       - path-except: _test\.go$
         linters: [forbidigo]
@@ -163,7 +164,7 @@ linters:
       # *test/ と広く書くと、contest のような業務のフォルダまで外れる
       rules:
         # 名前は、落ちたときの文に出る。「.」は使えない
-        domain（計算だけのものは depguard の一覧に足せる。通信やファイルは adapter に移す）:
+        domain（計算だけのものは depguard の一覧に足せる。JSON、通信、ファイルは adapter に移す）:
           list-mode: strict
           files: ["**/internal/domain/**", "!$test"]
           allow:
@@ -183,7 +184,7 @@ linters:
             - time$
             - unicode$
             - unicode/utf8$
-        usecase（計算だけのものは depguard の一覧に足せる。通信やファイルは adapter に移す）:
+        usecase（計算だけのものは depguard の一覧に足せる。JSON、通信、ファイルは adapter に移す）:
           list-mode: strict
           files: ["**/internal/usecase/**", "!**/internal/usecase/storetest/**", "!**/internal/usecase/**/storetest/**", "!$test"]
           allow:
@@ -301,7 +302,7 @@ linters:
           msg: logger は引数で受け取る。作るのは cmd だけ
         # 保存した値から組み立て直す関数は、決まりを確かめない。例外は exclusions にある
         # internal/domain/member のように分けても効くように、パッケージの場所で見分ける
-        - pattern: ^\w+\.Reconstruct
+        - pattern: ^(\w+\.)+Reconstruct
           pkg: /internal/domain(/|$)
           msg: repository だけが使う。新しく作るときは domain.PlaceOrder などを使う
         - pattern: ^(os\.(Getenv|LookupEnv|Environ|ExpandEnv)|syscall\.(Getenv|Environ))$

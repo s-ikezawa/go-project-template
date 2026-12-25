@@ -117,7 +117,7 @@ mise exec -- go run ./cmd/app -price-url http://localhost:8081
 
 `domain`と`usecase`では、テストでも外部のライブラリを使えません。テストの偽物は、`internal/usecase/order_test.go`の`fakeStore`のように、手で小さく書きます。モックを生成して置く場所は、用意していません。
 
-規則を緩めると、`testdata/arch`のわざと破ったコードが通るようになり、`mise run lint`が落ちます。
+規則を緩めると、`testdata/arch`のわざと破ったコードが通るようになり、`mise run lint`が落ちます。正しいコードの例（`ok*.go`）が止まるようになったときも、落ちます。
 
 ### 共通の設定の置き場所
 

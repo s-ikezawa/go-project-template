@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # 構成の規則が効いていることを、わざと破ったコードで確かめる。落ちるはずのコードが1つでも通れば失敗する。
+# 正しいコードを誤って止めないことも確かめる。
 # 規則を緩めたときや、道具の版を上げて動きが変わったときに見つかる。
 #
 # - testdata/arch/layers  .go-arch-lint.yml が止めるもの
 # - testdata/arch/std     .golangci.yml が止めるもの
 #   bad_call_*.go は、インポートではなく呼び出しの違反。落ちる行の末尾に「// want 出るはずの文」と書く
+#   ok*.go は、止まってはいけないコード。1件でも指摘が出たら失敗する
 # そのほかの bad*.go には、違反するインポートを1つだけ書く。MODULE は、go.mod のモジュール名に置き換わる。
 # adapter をインポートする違反は、今ある adapter から作るので、adapter を足しても書き足さなくてよい
 set -euo pipefail
@@ -88,6 +90,13 @@ while IFS= read -r file; do
 	if [[ -z "$want" || $'\n'"$found" != *$'\n'"$path:${want%%:*}:"* ]]; then passed+=$'\n'"std/$path"; fi
 done < <(find "$tmp/std" -name 'bad_call_*.go' | sort)
 
+# 正しいコードが止まると、規則を緩めたくなる
+stopped=$(grep -E '^([^:]*/)?ok[^/:]*\.go:' <<<"$std" || true)
+if [[ -n "$stopped" ]]; then
+	printf '%s\n\n%s\n' "$stopped" '正しいコード（testdata/arch/std の ok*.go）が止まりました。.golangci.yml の例外を確かめてください。' >&2
+	exit 1
+fi
+
 if ((count == 0)); then
 	echo "確かめる違反が1つもありません: $root/testdata/arch" >&2
 	exit 1
@@ -96,7 +105,7 @@ if [[ -n "$passed" ]]; then
 	sed -n 's/^[^/]*\/\([^ ]*\) \{0,1\}\(.*\)$/止まるはずの違反が通りました: \1 \2/p' <<<"$passed" >&2
 	printf '\n%s\n\n' '構成の規則が効いていません。.go-arch-lint.yml か .golangci.yml を緩めたなら、元に戻してください。
 違反のコードを読み込めなかったときも、ここに来ます。次に、道具の出力から、正しく止まった分を除いて出します。' >&2
-	grep -vE "shouldn't depend on|not attached to any component|is not allowed from list" <<<"$layers"$'\n'"$std" >&2 || true
+	grep -vE "shouldn't depend on|not attached to any component|is not allowed from list|/bad_call_[^:]*:|^\* |^[0-9]+ issues" <<<"$layers"$'\n'"$std" >&2 || true
 	exit 1
 fi
 echo "構成の規則: わざと破った ${count} 件が、すべて止まりました"
