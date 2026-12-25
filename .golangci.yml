@@ -66,6 +66,10 @@ linters:
     - gochecknoinits
     # 使ってほしくない関数を止める。一覧は settings にある
     - forbidigo
+    # テストで、後片付けが自動になる t.TempDir や t.Context などを使わせる
+    - usetesting
+    # テストの補助関数に t.Helper() を書かせる。失敗したときに、呼び出した行が表示される
+    - thelper
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
@@ -83,6 +87,10 @@ linters:
         linters: [forbidigo]
         text: time\.Sleep
   settings:
+    usetesting:
+      context-background: true
+      context-todo: true
+      os-temp-dir: true
     forbidigo:
       # 別名で import しても見つける
       analyze-types: true
