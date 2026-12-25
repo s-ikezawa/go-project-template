@@ -15,4 +15,11 @@ if [[ -z "$files" ]]; then
 	exit 0
 fi
 
+# git のフックは、GIT_DIR や GIT_INDEX_FILE を渡してくる。残すと、一時フォルダで git を動かすテストが、
+# このリポジトリを書き換える
+vars=$(git rev-parse --local-env-vars)
+while IFS= read -r var; do
+	unset "$var"
+done <<<"$vars"
+
 exec "$@"
