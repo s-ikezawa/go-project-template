@@ -29,5 +29,6 @@ done
 
 if ((${#failed[@]} > 0)); then
 	block "コミットしていない変更が検査に落ちています。直してから終えてください。
-全文を見るコマンド: ${failed[*]}$output"
+全文を見るには、次を1つずつ動かしてください。
+$(printf '%s\n' "${failed[@]}")$output"
 fi
