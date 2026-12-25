@@ -98,6 +98,11 @@ linters:
           arguments: [preserve-scope]
         - name: superfluous-else
           arguments: [preserve-scope]
+        # util や common のような、何が入っているかわからないパッケージ名を止める
+        - name: package-naming
+          arguments:
+            # 初期設定の util・common・misc・types などに足すもの
+            - user-defined-bad-names: [helper, helpers, shared, utilities, miscellaneous]
     gocognit:
       # 10 にすると、二重ループとエラー処理だけの、普通に読める関数まで落ちる
       min-complexity: 15
