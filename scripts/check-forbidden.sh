@@ -10,9 +10,10 @@ found=0
 # 使い方: forbid [grep のオプション] パターン 直し方
 forbid() {
 	local message=${*: -1}
+	# .claude には別の作業ツリー、vendor には他人のコードが入るので、調べない
 	# grep の終了コードは、0 があった、1 がなかった、2 以上が失敗。失敗を「なかった」と取り違えない
 	local status=0
-	grep -rnaE --include='*.go' "${@:1:$#-1}" . || status=$?
+	grep -rnaE --include='*.go' --exclude-dir=.claude --exclude-dir=vendor "${@:1:$#-1}" . || status=$?
 	case "$status" in
 	0)
 		printf '\n%s\n\n' "$message" >&2
