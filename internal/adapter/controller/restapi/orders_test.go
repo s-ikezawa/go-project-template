@@ -31,6 +31,7 @@ func post(t *testing.T, storeErr error, path, body string) *httptest.ResponseRec
 	t.Helper()
 	orders := usecase.NewOrders(failingStore{err: storeErr}, fixedPrices(120), func() string { return "o1" })
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	restapi.New(orders, slog.New(slog.DiscardHandler)).ServeHTTP(rec, req)
 	return rec
@@ -48,7 +49,7 @@ func TestPlace(t *testing.T) {
 			body: valid, want: http.StatusCreated,
 			wantBody: `{"id":"o1","product_id":"p1","quantity":2,"unit_price":120,"status":"placed"}`,
 		},
-		"JSONではない": {body: "{", want: http.StatusBadRequest, wantBody: `{"error":"invalid json"}`},
+		"JSONではない": {body: "{", want: http.StatusBadRequest, wantBody: `{"error":"Bad Request"}`},
 		"数が正しくない": {
 			body: `{"product_id":"p1"}`, want: http.StatusBadRequest,
 			wantBody: `{"error":"invalid order: quantity must be positive, got 0"}`,
@@ -59,11 +60,11 @@ func TestPlace(t *testing.T) {
 		},
 		"外部のサービスの失敗の中身は返さない": {
 			body: valid, storeErr: fmt.Errorf("%w: secret detail", usecase.ErrUnavailable), want: http.StatusServiceUnavailable,
-			wantBody: `{"error":"service unavailable"}`,
+			wantBody: `{"error":"Service Unavailable"}`,
 		},
 		"知らないエラーの中身は返さない": {
 			body: valid, storeErr: errors.New("secret detail"), want: http.StatusInternalServerError,
-			wantBody: `{"error":"internal server error"}`,
+			wantBody: `{"error":"Internal Server Error"}`,
 		},
 	}
 	for name, tt := range tests {

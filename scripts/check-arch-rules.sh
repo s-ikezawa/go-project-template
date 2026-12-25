@@ -18,6 +18,8 @@ trap 'rm -rf "$tmp"' EXIT
 cp -R testdata/arch/layers testdata/arch/std "$tmp/"
 cp go.mod .go-arch-lint.yml "$tmp/layers/"
 cp go.mod .golangci.yml "$tmp/std/"
+# ないと、外部のライブラリをインポートする違反を読み込めず、depguard が1件も指摘しない
+if [[ -f go.sum ]]; then cp go.sum "$tmp/std/"; fi
 
 # 使い方: violate フォルダ ファイル名 インポートするフォルダ
 violate() {
@@ -76,7 +78,9 @@ if ((count == 0)); then
 	exit 1
 fi
 if ((failed == 1)); then
-	printf '\n%s\n\n%s\n%s\n' '構成の規則が効いていません。.go-arch-lint.yml か .golangci.yml の depguard を緩めたなら、元に戻してください。' "$layers" "$std" >&2
+	printf '\n%s\n\n' '構成の規則が効いていません。.go-arch-lint.yml か .golangci.yml の depguard を緩めたなら、元に戻してください。
+違反のコードを読み込めなかったときも、ここに来ます。次に、道具の出力から、正しく止まった分を除いて出します。' >&2
+	grep -vE "shouldn't depend on|not attached to any component|is not allowed from list" <<<"$layers"$'\n'"$std" >&2 || true
 	exit 1
 fi
 echo "構成の規則: わざと破った ${count} 件が、すべて止まりました"

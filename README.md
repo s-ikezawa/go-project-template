@@ -56,11 +56,27 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 - **input port**: インターフェースは作りません。`restapi`は`usecase.Orders`を直接呼びます。外から内へのインポートなので、規則は守られます。実装が1つだけのインターフェースは、直す場所を増やすだけです。差し替えが必要になったら、使う側の`adapter`に作ります。
 - **Presenterへの出力**: `usecase`は結果を戻り値で返し、`restapi`がJSONに変えます。
 
-ほかの場所にGoのファイルを置いたときと、表にないものをインポートしたときは、`mise run lint`が落ちます。`adapter`どうしもインポートできません。また、`repository`では`net/http`を、`controller`と`gateway`では`database/sql`を使えません。
+ほかの場所にGoのファイルを置いたときと、表にないものをインポートしたときは、`mise run lint`が落ちます。`adapter`どうしもインポートできません。また、`repository`では`net/http`とEchoを、`gateway`では`database/sql`とEchoを、`controller`では`database/sql`を使えません。
 
 `adapter`を足すときは、`.go-arch-lint.yml`の`components`と`deps`に、`memory`と同じ形で1つずつ書き足します。
 
 規則を緩めると、`testdata/arch`のわざと破ったコードが通るようになり、`mise run lint`が落ちます。
+
+### 共通の設定の置き場所
+
+HTTPのフレームワークは[Echo](https://echo.labstack.com/) v5です。知っているのは`controller/restapi`だけで、`cmd`には`http.Handler`として渡します。
+
+| もの | 置き場所 |
+| --- | --- |
+| slogの出力形式やレベル、環境変数やフラグの読み込み、サーバーの起動と停止 | `cmd/app`。loggerは引数で渡す |
+| 全体のミドルウェア（リクエストID、アクセスログ、panicからの復帰、本文の大きさの上限） | `restapi/middleware.go` |
+| ルートのまとめ | `restapi/router.go` |
+| 機能ごとのルートと処理 | `restapi/orders.go`のように、機能ごとに1ファイル。`register`でルートを登録し、`router.go`で呼ぶ |
+| エラーをHTTPの状態に変える処理 | `restapi/errors.go`。各処理は`return err`だけでよい。記録はアクセスログが行う |
+| 認証 | トークンの取り出しは`restapi`のミドルウェア、確認の方法は`usecase`のインターフェースと`gateway` |
+| 「この人が取り消してよいか」などの権限 | `usecase`か`domain` |
+
+Echoをやめるときは、`restapi`を書き直し、`.golangci.yml`のEchoの規則と、`testdata/arch/std`の`bad_echo.go`を消します。
 
 ### 見本
 
@@ -68,7 +84,7 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 
 ```sh
 mise exec -- go run ./cmd/app
-curl -X POST localhost:8080/orders -d '{"product_id":"sample","quantity":3}'
+curl --json '{"product_id":"sample","quantity":3}' localhost:8080/orders
 curl -X POST localhost:8080/orders/<id>/cancel
 ```
 

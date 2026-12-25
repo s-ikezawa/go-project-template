@@ -185,12 +185,22 @@ linters:
           list-mode: lax
           files: ["**/internal/adapter/repository/**", "!$test"]
           deny:
+            - pkg: github.com/labstack/echo
+              desc: HTTP の要求を受ける処理は internal/adapter/controller に置く
             - pkg: net/http
               desc: ほかのサービスを呼ぶ処理は internal/adapter/gateway に、HTTP の入り口は internal/adapter/controller に置く
-        controller-gateway:
+        controller:
           list-mode: lax
-          files: ["**/internal/adapter/controller/**", "**/internal/adapter/gateway/**", "!$test"]
+          files: ["**/internal/adapter/controller/**", "!$test"]
           deny:
+            - pkg: database/sql
+              desc: 自分たちのデータを読み書きする処理は internal/adapter/repository に置く
+        gateway:
+          list-mode: lax
+          files: ["**/internal/adapter/gateway/**", "!$test"]
+          deny:
+            - pkg: github.com/labstack/echo
+              desc: HTTP の要求を受ける処理は internal/adapter/controller に置く
             - pkg: database/sql
               desc: 自分たちのデータを読み書きする処理は internal/adapter/repository に置く
     sloglint:
