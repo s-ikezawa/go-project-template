@@ -93,6 +93,8 @@ linters:
     - durationcheck
     # go.mod の replace を止める。手元のフォルダを指すものも、フォークを指すものも落ちる
     - gomoddirectives
+    # Output のコメントがない Example を止める。動かされずに、テストが通ったように見える
+    - testableexamples
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # この設定を見ずに飛ばす linter もあるので、check-forbidden.sh でも目印を禁止している。
