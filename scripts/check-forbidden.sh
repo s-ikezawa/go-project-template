@@ -51,4 +51,21 @@ if [[ -n "$nested" ]]; then
 	found=1
 fi
 
+# 使えるタグ以外の付いたファイルは、検査されずに通る。タグを増やすときは .golangci.yml の build-tags にも足す
+tags='integration|unix|linux|darwin|windows|freebsd|amd64|arm64|cgo'
+status=0
+constraints=$(grep -rnaE --include='*.go' --exclude-dir=.claude --exclude-dir=vendor '^[[:space:]]*//(go:build|[[:space:]]*\+build)' .) || status=$?
+if ((status > 1)); then
+	echo "ビルドタグの検査を実行できませんでした（grep の終了コード: ${status}）" >&2
+	exit 1
+fi
+# 使えるタグだけの行を除き、残りを違反とする。!integration は、検査のときに外れるので使えない
+bad=$(grep -vE "://go:build [ ()!&|]*(($tags)[ ()!&|]*)+\$" <<<"$constraints" || true)
+bad+=$(grep -E '![ (]*integration' <<<"$constraints" || true)
+if [[ -n "$bad" ]]; then
+	printf '%s\n\n%s\n\n' "$bad" "このビルドタグを付けたファイルは検査されません。時間のかかるテストや外部のサービスが要るテストには //go:build integration を使ってください。
+道具として動かすコードは、ignore を付けずに cmd/ に置いてください。使えるタグ: ${tags//|/、}" >&2
+	found=1
+fi
+
 exit "$found"

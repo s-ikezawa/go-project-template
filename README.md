@@ -39,7 +39,7 @@ CIは入っていません。このテンプレートから作ったプロジェ
 | `mise run test` | テストをすべて、順番を入れ替えて動かす。CI向け |
 | `mise run test:cached` | 変わったパッケージのテストだけ動かす。コミットの前に動くもの |
 
-時間のかかるテストや、外部のサービスが要るテストには、ファイルの先頭に`//go:build integration`を付けます。lintの対象にはなりますが、上のコマンドでは動きません。動かすときは`mise exec -- go test -tags integration ./...`を使います。タグを増やすときは、`.golangci.yml`の`build-tags`にも足してください。
+時間のかかるテストや、外部のサービスが要るテストには、ファイルの先頭に`//go:build integration`を付けます。lintの対象にはなりますが、上のコマンドでは動きません。動かすときは`mise exec -- go test -tags integration ./...`を使います。`e2e`や`ignore`などのほかのタグは、検査されなくなるので使えません。タグを増やすときは、`.golangci.yml`の`build-tags`と`scripts/check-forbidden.sh`の`tags`の両方に足してください。
 
 ## 検査に落ちたら
 
