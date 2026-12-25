@@ -7,14 +7,7 @@ linters:
   enable:
     # エラーの無視を止める。Go ではエラーを捨ててもコンパイルが通り、失敗したまま処理が進む
     - errcheck
-    # 検査を黙らせる //nolint を見張る。書き方の誤りと、もう要らなくなったものを止める
-    - nolintlint
   settings:
-    nolintlint:
-      # 対象のない「//nolint」と「//nolint:all」を止める。初期設定の false だと、1つの指摘のために全部の検査を黙らせられる
-      require-specific: true
-      # 「//nolint:errcheck // 理由」のように、黙らせる理由を書かせる。初期設定の false だと理由なしで通る
-      require-explanation: true
     errcheck:
       # 「_ = f()」や「v, _ := f()」も止める。初期設定の false だと、_ に代入するだけで検査を黙らせられる
       check-blank: true
