@@ -18,6 +18,11 @@ hooks {
         depends = "format"
         check = "mise run lint"
       }
+      // 変わっていないパッケージの結果は使い回す。すべて動かし直すのは mise run test
+      ["test"] {
+        depends = "format"
+        check = "mise run test:cached"
+      }
     }
   }
 }
