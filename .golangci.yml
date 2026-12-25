@@ -63,7 +63,8 @@ linters:
     - modernize
     # 使う検査は settings で選ぶ
     - gocritic
-    # グローバル変数を止める。どこからでも変えられ、テストどうしが影響し合う。読むだけの表は、switch を使う関数にする
+    # グローバル変数を止める。どこからでも変えられ、テストどうしが影響し合う。読むだけの表は、switch を使う関数にする。
+    # 20件を超えて funlen で落ちるなら、map を返す関数にする
     - gochecknoglobals
     # init 関数を止める。import しただけで動くので、いつ何が起きるかを追いにくい
     - gochecknoinits
@@ -138,6 +139,7 @@ linters:
       # 短い関数でも許さない
       max-func-lines: 0
     usetesting:
+      # t.Context() は t.Cleanup の前に中断される。片付けの中では context.WithoutCancel(t.Context()) を使う
       context-background: true
       context-todo: true
       os-temp-dir: true
@@ -156,9 +158,10 @@ linters:
     gocritic:
       disable-all: true
       enabled-checks:
-        # コメントアウトして残したコードを止める。前の版は git にある
+        # コメントアウトして残したコードを止める。前の版は git にある。見るのは関数の中の // だけ
         - commentedOutCode
     dupl:
+      # 関係のない処理でも、手順の形が同じだと落ちる。途中の手順を関数に分けるか、generic 関数にまとめる
       # 比べる長さ。初期設定の 150 や 100 だと、20行ほどの、型だけが違う複製を見逃す
       threshold: 75
     revive:
@@ -197,6 +200,7 @@ linters:
       # 直し方がわかりにくいもの
       # - G705: HTML は html/template で書く。ほかの応答は json.NewEncoder(w) などか、io.Writer を受け取る
       #   関数で書く。html.EscapeString は使わない。HTML 以外では文字が化ける
+      # - G404: 再試行のゆらぎは、rand.N[time.Duration] を func(time.Duration) time.Duration の引数として渡す
       # - G302・G306: 実行できるファイルは、os.Create のあとに f.Chmod(0o755) とする
       excludes:
         # コードに書いた秘密。tokenURL のような名前の URL まで落ちる。秘密は専用の道具で調べる
