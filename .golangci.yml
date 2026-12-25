@@ -1,6 +1,8 @@
 version: "2"
 
 run:
+  # ほかの作業ツリーやセッションで golangci-lint が動いているとき、落とさずに待つ
+  allow-serial-runners: true
   # //go:build integration を付けたテストも検査する。書かないと、タグの付いたファイルは検査されずに通る。
   # タグはこれだけを使う。増やすときは、ここにも足す
   build-tags:
