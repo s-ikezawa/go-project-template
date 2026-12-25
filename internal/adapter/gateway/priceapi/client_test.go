@@ -36,6 +36,7 @@ func TestUnitPrice(t *testing.T) {
 		"0円":      {status: http.StatusOK, body: `{"unit_price":0}`},
 		"商品がない":   {status: http.StatusNotFound, err: usecase.ErrNotFound},
 		"相手の失敗":   {status: http.StatusInternalServerError, err: usecase.ErrUnavailable},
+		"呼びすぎ":    {status: http.StatusTooManyRequests, err: usecase.ErrUnavailable},
 		"壊れたJSON": {status: http.StatusOK, body: `{"unit_`, err: usecase.ErrUnavailable},
 		"項目がない":   {status: http.StatusOK, body: `{}`, err: usecase.ErrUnavailable},
 		"マイナスの価格": {status: http.StatusOK, body: `{"unit_price":-1}`, err: usecase.ErrUnavailable},

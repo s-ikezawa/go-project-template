@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func post(t *testing.T, handler http.Handler, path, body string) (status int, id string) {
+func post(t *testing.T, handler http.Handler, path, body string) (status int, id, state string) {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -19,12 +19,13 @@ func post(t *testing.T, handler http.Handler, path, body string) (status int, id
 	handler.ServeHTTP(rec, req)
 
 	var res struct {
-		ID string `json:"id"`
+		ID     string `json:"id"`
+		Status string `json:"status"`
 	}
 	if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
 		t.Fatal(err)
 	}
-	return rec.Code, res.ID
+	return rec.Code, res.ID, res.Status
 }
 
 // 組み立てた全体で、在庫が足りなくなり、取り消すとまた注文できることを確かめる。
@@ -35,17 +36,17 @@ func TestOrderFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	status, id := post(t, handler, "/orders", all)
+	status, id, _ := post(t, handler, "/orders", all)
 	if status != http.StatusCreated {
 		t.Fatalf("注文: status = %d, want %d", status, http.StatusCreated)
 	}
-	if status, _ := post(t, handler, "/orders", all); status != http.StatusConflict {
+	if status, _, _ := post(t, handler, "/orders", all); status != http.StatusConflict {
 		t.Errorf("在庫がないときの注文: status = %d, want %d", status, http.StatusConflict)
 	}
-	if status, _ := post(t, handler, "/orders/"+id+"/cancel", ""); status != http.StatusOK {
-		t.Errorf("取り消し: status = %d, want %d", status, http.StatusOK)
+	if status, _, state := post(t, handler, "/orders/"+id+"/cancel", ""); status != http.StatusOK || state != "canceled" {
+		t.Errorf("取り消し: status = %d %q, want %d canceled", status, state, http.StatusOK)
 	}
-	if status, _ := post(t, handler, "/orders", all); status != http.StatusCreated {
+	if status, _, _ := post(t, handler, "/orders", all); status != http.StatusCreated {
 		t.Errorf("取り消したあとの注文: status = %d, want %d", status, http.StatusCreated)
 	}
 }
@@ -113,5 +114,12 @@ func TestNewPrices(t *testing.T) {
 		if got, err := prices.UnitPrice(t.Context(), "sample"); got != want || err != nil {
 			t.Errorf("newPrices(%q): UnitPrice() = %d, %v, want %d", url, got, err, want)
 		}
+	}
+}
+
+func TestNewServerHasTimeouts(t *testing.T) {
+	s := newServer(nil)
+	if s.ReadHeaderTimeout == 0 || s.ReadTimeout == 0 || s.WriteTimeout == 0 || s.IdleTimeout == 0 {
+		t.Errorf("時間の上限がない: %+v", s)
 	}
 }

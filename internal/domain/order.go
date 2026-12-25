@@ -81,9 +81,9 @@ type OrderRecord struct {
 	Status    OrderStatus
 }
 
-// RestoreOrder は、保存した値から注文を戻す。DB などの repository だけが使う。
+// ReconstructOrder は、保存した値から注文を組み立て直す。repository だけが使う。取り消した注文を元に戻す操作ではない。
 // 新しい注文の決まりは確かめない。あとから決まりを厳しくしても、前の注文を読める。
-func RestoreOrder(r OrderRecord) (Order, error) {
+func ReconstructOrder(r OrderRecord) (Order, error) {
 	switch r.Status {
 	case OrderPlaced, OrderCanceled:
 	default:

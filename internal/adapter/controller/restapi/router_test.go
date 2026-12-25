@@ -2,7 +2,10 @@ package restapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +24,10 @@ func TestFrameworkErrors(t *testing.T) {
 		"道がない":        {method: http.MethodGet, path: "/none", want: http.StatusNotFound},
 		"メソッドが違う":     {method: http.MethodGet, path: "/orders", want: http.StatusMethodNotAllowed},
 		"JSONと書いていない": {method: http.MethodPost, path: "/orders", contentType: "text/plain", body: "{}", want: http.StatusUnsupportedMediaType},
+		"XMLは受けない": {
+			method: http.MethodPost, path: "/orders", contentType: "application/xml",
+			body: "<x><ProductID>p1</ProductID><Quantity>1</Quantity></x>", want: http.StatusUnsupportedMediaType,
+		},
 		"本文が大きすぎる": {
 			method: http.MethodPost, path: "/orders", contentType: "application/json",
 			body: `{"product_id":"` + strings.Repeat("x", 1<<20) + `"}`, want: http.StatusRequestEntityTooLarge,
@@ -70,5 +77,28 @@ func TestPanicIsLoggedOnce(t *testing.T) {
 	}
 	if id := rec.Header().Get("X-Request-Id"); id == "" || id != entry.RequestID {
 		t.Errorf("応答の番号 = %q, ログの番号 = %q", id, entry.RequestID)
+	}
+}
+
+// 相手が切ったために中断した処理だけを INFO にし、ほかの失敗は ERROR にすることを確かめる。
+func TestLogLevel(t *testing.T) {
+	for want, storeErr := range map[string]error{
+		"INFO":  fmt.Errorf("save: %w", context.Canceled),
+		"ERROR": errors.New("disk full"),
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		var logs bytes.Buffer
+		orders := usecase.NewOrders(failingStore{err: storeErr}, fixedPrices(120), func() string { return "o1" })
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/orders/o1/cancel", http.NoBody)
+		req.Header.Set("X-Request-Id", strings.Repeat("x", 3000))
+		restapi.New(orders, slog.New(slog.NewJSONHandler(&logs, nil))).ServeHTTP(httptest.NewRecorder(), req)
+
+		if got := logs.String(); !strings.Contains(got, `"level":"`+want+`"`) {
+			t.Errorf("%v: ログ = %s, want %s", storeErr, got, want)
+		}
+		if logs.Len() > 1000 {
+			t.Error("長すぎるリクエスト ID を記録した")
+		}
 	}
 }

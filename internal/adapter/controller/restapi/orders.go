@@ -31,7 +31,7 @@ type orderResponse struct {
 
 func (h orderHandler) place(c *echo.Context) error {
 	var req placeRequest
-	if err := echo.BindBody(c, &req); err != nil {
+	if err := bindJSON(c, &req); err != nil {
 		return err
 	}
 	order, err := h.orders.Place(c.Request().Context(), req.ProductID, req.Quantity)

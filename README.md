@@ -65,9 +65,9 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 
 ### 保存先をDBに替えるとき
 
-- `usecase.Store`の約束は、コメントに書いてあります。特に、同時に動いても在庫を超えて売らないようにします。PostgreSQLの初期設定で`SELECT`と`UPDATE`を並べるだけでは守れません。
+- `usecase.Store`の約束は、コメントに書いてあります。特に、同時に動いても在庫を超えて売らないようにします。PostgreSQLの初期設定で`SELECT`と`UPDATE`を並べるだけでは守れません。在庫だけでなく、注文の行もロックします。
 - 保存先のテストから`storetest.Run`を呼びます。`memory`と同じ確認が、本物のDBに対して動きます。DBが要るので、`//go:build integration`を付けます。
-- 保存した値は、`domain.RestoreOrder`で注文に戻します。`domain.PlaceOrder`は、新しい注文を作るときだけ使います。
+- 保存した値は、`domain.ReconstructOrder`で注文に組み立て直します。`repository`とテスト以外で使うと、lintが落ちます。`domain.PlaceOrder`は、新しい注文を作るときだけ使います。
 - 見つからないことは`usecase.ErrNotFound`で返します。ほかのエラーは、`%w`で包んで返します。中身は記録だけされ、相手には見えません。
 
 ### ポート
@@ -84,7 +84,7 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 
 `adapter`を足すときは、`.go-arch-lint.yml`の`components`と`deps`に、`memory`と同じ形で1つずつ書き足します。
 
-テストの偽物は、`internal/usecase/order_test.go`の`fakeStore`のように、手で小さく書きます。モックを生成して置く場所は、用意していません。
+`domain`と`usecase`では、テストでも外部のライブラリを使えません。テストの偽物は、`internal/usecase/order_test.go`の`fakeStore`のように、手で小さく書きます。モックを生成して置く場所は、用意していません。
 
 規則を緩めると、`testdata/arch`のわざと破ったコードが通るようになり、`mise run lint`が落ちます。
 

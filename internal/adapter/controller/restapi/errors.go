@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -38,7 +39,7 @@ func errorStatus(err error) (status int, message string) {
 		return http.StatusConflict, domain.ErrInsufficientStock.Error()
 	case errors.Is(err, domain.ErrAlreadyCanceled):
 		return http.StatusConflict, domain.ErrAlreadyCanceled.Error()
-	case errors.Is(err, usecase.ErrUnavailable):
+	case errors.Is(err, usecase.ErrUnavailable), errors.Is(err, context.DeadlineExceeded):
 		return http.StatusServiceUnavailable, usecase.ErrUnavailable.Error()
 	}
 	status = echoStatus(err)

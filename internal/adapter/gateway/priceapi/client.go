@@ -67,6 +67,7 @@ func (c *Client) UnitPrice(ctx context.Context, productID string) (price int, er
 }
 
 // checkStatus は、時間を置けば成功しそうなものだけを ErrUnavailable にする。400 や 401 は、こちらの間違いなので分ける。
+// 404 は「商品がない」と見なす。相手の URL を間違えたときも 404 になり、見分けられない。
 func checkStatus(status int) error {
 	switch {
 	case status == http.StatusOK:

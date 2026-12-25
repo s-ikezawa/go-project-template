@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
@@ -13,6 +14,9 @@ import (
 const (
 	maxBodyBytes      = 1 << 20
 	maxRequestIDBytes = 128
+	// 1つの要求の処理にかけてよい時間。サーバーの WriteTimeout より短くする。WriteTimeout は接続を切るだけで、
+	// 処理は止まらず、相手に届いていないのに成功として記録される
+	requestTimeout = 20 * time.Second
 )
 
 // middlewares は、すべての API に共通の処理を、外側から順に返す。
@@ -24,6 +28,7 @@ func middlewares(logger *slog.Logger) []echo.MiddlewareFunc {
 		accessLog(logger),
 		middleware.RecoverWithConfig(middleware.RecoverConfig{DisableStackAll: true}),
 		middleware.BodyLimit(maxBodyBytes),
+		middleware.ContextTimeout(requestTimeout),
 	}
 }
 
@@ -52,14 +57,15 @@ func accessLog(logger *slog.Logger) echo.MiddlewareFunc {
 	})
 }
 
-// requestLog を無名関数にすると、contextcheck が、関係のない cmd の行を指摘する。
+// requestLog は、1つの要求の結果を記録する。
 type requestLog struct{ logger *slog.Logger }
 
 func (l requestLog) write(c *echo.Context, v middleware.RequestLoggerValues) error {
 	ctx := c.Request().Context()
 	level := slog.LevelInfo
-	// 相手が途中で切った要求も 500 番台になるが、こちらの失敗ではない
-	if v.Status >= http.StatusInternalServerError && !errors.Is(ctx.Err(), context.Canceled) {
+	// 相手が途中で切ったために中断した処理は、こちらの失敗ではない。ctx.Err() では見分けない。
+	// 相手が切ったあとに、別の理由で失敗したことまで見逃す
+	if v.Status >= http.StatusInternalServerError && !errors.Is(v.Error, context.Canceled) {
 		level = slog.LevelError
 	}
 	attrs := []slog.Attr{

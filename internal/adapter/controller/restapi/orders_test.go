@@ -87,6 +87,7 @@ func TestPlace(t *testing.T) {
 }
 
 func TestCancelErrors(t *testing.T) {
+	_, invalid := domain.NewItem("", 1)
 	tests := map[string]struct {
 		storeErr error
 		want     int
@@ -99,6 +100,14 @@ func TestCancelErrors(t *testing.T) {
 		"取り消し済み": {
 			storeErr: domain.ErrAlreadyCanceled, want: http.StatusConflict,
 			wantBody: `{"error":"order already canceled"}`,
+		},
+		"理由だけを見せる": {
+			storeErr: fmt.Errorf("secret detail: %w", invalid), want: http.StatusBadRequest,
+			wantBody: `{"error":"invalid order: product id is required"}`,
+		},
+		"時間切れ": {
+			storeErr: context.DeadlineExceeded, want: http.StatusServiceUnavailable,
+			wantBody: `{"error":"service unavailable"}`,
 		},
 		"相手のサービスの状態は返さない": {
 			storeErr: sdkError{}, want: http.StatusInternalServerError,
