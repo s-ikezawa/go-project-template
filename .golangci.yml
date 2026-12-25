@@ -20,6 +20,8 @@ linters:
       enable:
         # 必ず nil になる値の参照と、結果が決まっている nil の条件を止める
         - nilness
+        # 構造体のコピーに書き込み、元の値が変わらない間違いを止める
+        - unusedwrite
     errcheck:
       # 「_ = f()」や「v, _ := f()」も止める。初期設定の false だと、_ に代入するだけで検査を黙らせられる
       check-blank: true
