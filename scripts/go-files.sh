@@ -3,7 +3,7 @@
 #
 # 次のものは、go と golangci-lint も見ないので除く。
 # - 名前が . か _ で始まるものと、testdata。.claude には別の作業ツリーも入る
-# - ルートの vendor。ほかの場所の vendor は普通のパッケージなので除かない
+# - ルートの vendor。internal/vendor などは、普通のパッケージとして検査される
 # 生成コードの internal/gen も除く。生成コードだけが入っていることは、check-forbidden.sh が確かめる
 set -euo pipefail
 

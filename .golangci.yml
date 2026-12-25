@@ -32,6 +32,7 @@ linters:
     - exhaustive
     # HTTP の応答の閉じ忘れを止める。閉じないと接続が使い回されず、たまり続ける。
     # 本文を構造体に持たせると、あとで閉じていても落ちる。通信して resp.Body を返す関数を分けると通る
+    # WebSocket の Dial が返す応答は、成功したときは nil のことがある。失敗したときだけ、nil でないのを確かめて閉じる
     - bodyclose
     # context を渡さない通信・DB・外部コマンドを止める。渡さないと、相手が応答しないときに中断できない。
     # テストでは t.Context() を渡す
@@ -224,6 +225,10 @@ linters:
       # - G705: HTML は html/template で書く。ほかの応答は json.NewEncoder(w) などか、io.Writer を受け取る
       #   関数で書く。html.EscapeString は使わない。HTML 以外では文字が化ける
       # - G404: 再試行のゆらぎは、rand.N[time.Duration] を func(time.Duration) time.Duration の引数として渡す
+      # - G110: io.LimitReader で止めるだけだと、上限を超えた分が黙って捨てられる。上限より1バイト多く読み、
+      #   超えていたらエラーにする
+      # - G125: url.PathEscape だけでは「..」が残る。ID なら、使える文字かどうかを先に確かめる
+      # - G401・G501・G505 で MD5 や SHA-1 が外部の仕様なら、コードでは直せない。人間が除外を足す
       # - G302・G306: 実行できるファイルは、os.Create のあとに f.Chmod(0o755) とする
       excludes:
         # コードに書いた秘密。tokenURL のような名前の URL まで落ちる。秘密は専用の道具で調べる
@@ -289,6 +294,8 @@ linters:
         # エラーを reflect.DeepEqual で比べる間違いを止める。errors.Is か errors.As を使う
         - deepequalerrors
     errcheck:
+      # 念のための片付けは、済んでいるときのエラーを除いてから errors.Join でまとめる。tx.Rollback の
+      # sql.ErrTxDone など。除かないと、成功した処理までエラーになる
       # 「_ = f()」や「v, _ := f()」も止める。初期設定の false だと、_ に代入するだけで検査を黙らせられる
       check-blank: true
       # 「s := v.(string)」を止め、「s, ok := v.(string)」で成否を確かめさせる。前者は型が違うと panic する
