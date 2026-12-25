@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "mise exec -C \"$(\"$CLAUDE_PROJECT_DIR/scripts/claude-root.sh\")\" -- golangci-lint fmt",
+            "timeout": 60,
+            "statusMessage": "Goのコードを整形しています"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/scripts/claude-stop-hook.sh\"",
+            "timeout": 600,
+            "statusMessage": "コミットしていない変更を検査しています"
+          }
+        ]
+      }
+    ]
+  }
+}

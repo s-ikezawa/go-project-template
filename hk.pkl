@@ -1,0 +1,55 @@
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+// mise install を動かすと、mise.toml の postinstall が git に入れる
+hooks {
+  ["pre-commit"] {
+    fix = true
+    // 整形した結果もコミットに入れる
+    stage = true
+    // コミットしない変更を退避し、コミットする内容だけを検査する
+    stash = "git"
+    steps {
+      // パスワードや鍵などの秘密を止める。一度プッシュすると、消しても履歴に残る
+      ["secrets"] = (Builtins.betterleaks) {
+        // コミットで増える行だけを見る
+        scan = "staged"
+        // betterleaks:allow や gitleaks:allow のコメントで黙らせるのを防ぐ
+        extra_args = List("--no-allow-signatures")
+      }
+      ["format"] {
+        glob = "**/*.go"
+        // 他人のコード、生成コード、テストの材料は書き換えない
+        exclude = List("vendor/**", "internal/gen/**", "**/testdata/**")
+        fix = "golangci-lint fmt {{files}}"
+      }
+      // glob は付けない。設定だけの変更や、ファイルを消すだけの変更でも、検査が落ちることがある
+      ["lint"] {
+        depends = "format"
+        check = "mise run lint"
+      }
+      // 変わっていないパッケージの結果は使い回す。すべて動かし直すのは mise run test
+      ["test"] {
+        depends = "format"
+        check = "mise run test:cached"
+      }
+    }
+  }
+  // 衝突のない git merge は、pre-commit を呼ばない。別々には正しい変更が、合わせると壊れることがある
+  ["pre-merge-commit"] {
+    // コミットしていないファイルのおかげで、壊れたマージが通るのを防ぐ
+    stash = "git"
+    steps {
+      ["lint"] { check = "mise run lint" }
+      ["test"] { check = "mise run test:cached" }
+    }
+  }
+  // git revert、cherry-pick、rebase は、コミットの前の検査を動かさない。プッシュの前に、今のコミットを確かめる
+  ["pre-push"] {
+    stash = "git"
+    steps {
+      ["lint"] { check = "mise run lint" }
+      ["test"] { check = "mise run test:cached" }
+    }
+  }
+}

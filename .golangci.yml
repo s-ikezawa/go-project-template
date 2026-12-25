@@ -1,0 +1,335 @@
+version: "2"
+
+run:
+  # ほかの作業ツリーやセッションで golangci-lint が動いているとき、落とさずに待つ
+  allow-serial-runners: true
+  # //go:build integration を付けたテストも検査する。書かないと、タグの付いたファイルは検査されずに通る。
+  # タグはこれだけを使う。増やすときは、ここにも足す
+  build-tags:
+    - integration
+
+linters:
+  # 採用したものだけを動かす。初期設定の standard だと、選んだ理由のない linter も動き、
+  # golangci-lint の版を上げたときに中身が変わりうる
+  default: none
+  enable:
+    # エラーの無視を止める。Go ではエラーを捨ててもコンパイルが通り、失敗したまま処理が進む
+    - errcheck
+    # Go 公式の検査。書式の不一致やロックのコピーなど、コンパイルを通るバグを止める。
+    # go test でも一部は動くが、全部ではない
+    - govet
+    # 標準ライブラリの誤用、決して成り立たない条件、非推奨の API など、幅広いバグを止める
+    - staticcheck
+    # 包んだエラーを判定できなくなる書き方を止める。== や型アサーションではなく errors.Is・errors.As を使い、
+    # fmt.Errorf では %w で包む。元のエラーをあえて隠すときは、%s に err.Error() を渡す
+    # 途中で切れたデータの io.EOF は %w で包まず、io.ErrUnexpectedEOF にする。包むと、正常な終わりと区別できない
+    - errorlint
+    # エラーがあるのに nil を返し、失敗を成功として伝える間違いを止める。
+    # 無視してよいエラーは、errors.Is で条件に書いて分ける
+    - nilerr
+    # err2 を確かめたのに、nil だとわかっている err を返すような、変数の取り違えを止める
+    - nilnesserr
+    # 定数を足したのに、switch に処理を足し忘れる間違いを止める
+    - exhaustive
+    # HTTP の応答の閉じ忘れを止める。閉じないと接続が使い回されず、たまり続ける。
+    # 本文を構造体に持たせると、あとで閉じていても落ちる。通信して resp.Body を返す関数を分けると通る
+    # WebSocket の Dial が返す応答は、成功したときは nil のことがある。失敗したときだけ、nil でないのを確かめて閉じる
+    - bodyclose
+    # context を渡さない通信・DB・外部コマンドを止める。渡さないと、相手が応答しないときに中断できない。
+    # テストでは t.Context() を渡す
+    - noctx
+    # 受け取った ctx を使わず、context.Background() などを新しく作って渡すのを止める。
+    # 後片付けのように中断から切り離したいときは、context.WithoutCancel(ctx) を使う
+    # defer などの無名関数の中で r.Context() を呼ぶと落ちる。外で ctx := r.Context() と書いて使う
+    - contextcheck
+    # 弱い乱数や暗号、広すぎる権限、外からの入力がそのまま届く処理など、危険な書き方を止める。
+    # SQL の組み立ては一部しか見つからない。値は必ずプレースホルダーで渡す
+    - gosec
+    # どこからも使われていないコードを止める。残っていると、次に読む人や AI が、使われているものと誤解する
+    - unused
+    # 代入したのに使われない値を止める。1つ目の err を確かめず、2つ目の結果で上書きするような間違いも見つかる
+    - ineffassign
+    # 長すぎる関数を止める
+    - funlen
+    # 分岐やループが絡み、読んで追いにくい関数を止める
+    - gocognit
+    # 使う規則は settings で選ぶ
+    - revive
+    # 使われない引数と、いつも同じ値を返す戻り値を止める
+    - unparam
+    # 値もエラーも nil で返すのを止める。呼ぶ側が値の nil を確かめ忘れる。見つからないことは、エラーか bool で伝える
+    - nilnil
+    # コピーして増やしたコードを止める
+    - dupl
+    # 今の Go でより短く書ける、古い書き方を止める
+    - modernize
+    # 使う検査は settings で選ぶ
+    - gocritic
+    # グローバル変数を止める。どこからでも変えられ、テストどうしが影響し合う。読むだけの表は、switch を使う関数にする。
+    # 20件を超えて funlen で落ちるなら、map を返す関数にする
+    - gochecknoglobals
+    # init 関数を止める。import しただけで動くので、いつ何が起きるかを追いにくい
+    - gochecknoinits
+    # 使ってほしくない関数を止める。一覧は settings にある
+    - forbidigo
+    # テストで、後片付けが自動になる t.TempDir や t.Context などを使わせる
+    - usetesting
+    # テストの補助関数に t.Helper() を書かせる。失敗したときに、呼び出した行が表示される
+    - thelper
+    # len や new など、組み込みの名前を変数や関数の名前に使うのを止める
+    - predeclared
+    # 何を返すかがわからない、値を書かない return を止める
+    - nakedret
+    # 1つの型で、値レシーバーとポインターレシーバーを混ぜるのを止める。コピーに書き込む間違いのもとになる
+    - recvcheck
+    # 構造体に context を持たせるのを止める。どの呼び出しの中断なのかがわからなくなる
+    - containedctx
+    # ループの中で context を重ねて包み続けるのを止める
+    - fatcontext
+    # slog の書き方をそろえる
+    - sloglint
+    # DB の結果の閉じ忘れと、読み終えたあとの rows.Err() の確かめ忘れを止める
+    - sqlclosecheck
+    - rowserrcheck
+    # time.Duration どうしの掛け算を止める。単位が二重にかかる
+    - durationcheck
+    # go.mod の replace を止める。手元のフォルダを指すものも、フォークを指すものも落ちる
+    - gomoddirectives
+    # Output のコメントがない Example を止める。動かされずに、テストが通ったように見える
+    - testableexamples
+  exclusions:
+    # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
+    # この設定を見ずに飛ばす linter もあるので、check-forbidden.sh でも目印を禁止している。
+    # 本物の生成コードは internal/gen に置く。ここと formatters と scripts/go-files.sh で除いている
+    generated: disable
+    paths: [^internal/gen/]
+    rules:
+      # 表を使うテストは、例を並べるだけで長くなる。行数だけを外し、文の数と複雑さは見る
+      - path: _test\.go$
+        linters: [funlen]
+        text: is too long
+      # テストは、共通化するより並べて書いた方が読みやすいことが多い
+      - path: _test\.go$
+        linters: [dupl]
+      # time.Sleep の禁止は、テストだけ
+      - path-except: _test\.go$
+        linters: [forbidigo]
+        text: time\.Sleep
+      # コマンドの引数で受けたファイルやコマンドを使うのは、正しい動作。cmd/ だけで許す
+      - path: ^cmd/
+        linters: [gosec]
+        text: G70[23]
+      # ファイルから読んだ中身を別のファイルに書くだけで落ちる。os.ReadFile などへの指摘は残す
+      - linters: [gosec]
+        text: 'G703: .*os\.WriteFile'
+      # テストでは、種を固定した乱数で同じ結果を再現する
+      - path: _test\.go$
+        linters: [gosec]
+        text: G404
+  settings:
+    sloglint:
+      # メッセージは固定の文にし、変わる値は属性で渡す。あとから検索と集計ができる
+      static-msg: true
+      # ctx があるところでは InfoContext などに渡す
+      context: scope
+    recvcheck:
+      # Unmarshal 系はポインターが正しいので、組み込みの例外を使う
+      disable-builtin: false
+      exclusions:
+        # 書き込むので、ポインターにするしかないメソッド。sql.Scanner、flag.Value、container/heap
+        - "*.Scan"
+        - "*.Set"
+        - "*.Push"
+        - "*.Pop"
+        # fmt・errors・encoding・log/slog・database/sql が、渡された値から探して呼ぶメソッド。値で受けるのが正しい。
+        # ポインターにそろえると、値で渡したときに呼ばれず、隠したはずの中身がそのまま外に出る
+        - "*.String"
+        - "*.GoString"
+        - "*.Format"
+        - "*.Error"
+        - "*.Unwrap"
+        - "*.Is"
+        - "*.As"
+        - "*.LogValue"
+        - "*.Value"
+        - "*.IsZero"
+        - "*.MarshalJSON"
+        - "*.MarshalJSONTo"
+        - "*.MarshalText"
+        - "*.AppendText"
+        - "*.MarshalBinary"
+        - "*.AppendBinary"
+        - "*.MarshalXML"
+        - "*.MarshalXMLAttr"
+        - "*.MarshalYAML"
+        - "*.GobEncode"
+    nakedret:
+      # 短い関数でも許さない
+      max-func-lines: 0
+    usetesting:
+      # t.Context() は t.Cleanup の前に中断される。片付けの中では context.WithoutCancel(t.Context()) を使う
+      context-background: true
+      context-todo: true
+      os-temp-dir: true
+    forbidigo:
+      # 別名で import しても見つける
+      analyze-types: true
+      forbid:
+        - pattern: ^(fmt\.Print(f|ln)?|print|println)$
+          msg: デバッグ出力を残さない。記録は slog、出力は io.Writer を受け取って fmt.Fprint を使う
+        - pattern: ^context\.TODO$
+          msg: 呼び出し元の ctx を渡す
+        - pattern: ^time\.Sleep$
+          msg: テストで時間を待たない。testing/synctest を使い、その中で時間を進めるには <-time.After(d) と書く
+        - pattern: ^testing\.(common|T|B|F|TB)\.Skip(f|Now)?$
+          msg: テストを飛ばさずに直す。外部のサービスが要るなら integration タグを付ける
+    gocritic:
+      disable-all: true
+      enabled-checks:
+        # コメントアウトして残したコードを止める。前の版は git にある。見るのは関数の中の // だけ
+        - commentedOutCode
+    dupl:
+      # 関係のない処理でも、手順の形が同じだと落ちる。途中の手順を関数に分けるか、generic 関数にまとめる
+      # 比べる長さ。初期設定の 150 や 100 だと、20行ほどの、型だけが違う複製を見逃す
+      threshold: 75
+    revive:
+      rules:
+        # if や for の深い入れ子を止める。早めに return するか、中身を関数に分ける
+        - name: max-control-nesting
+          arguments: [3]
+        # 引数が多い関数と、戻り値が多い関数を止める。まとめて意味のある型にする
+        - name: argument-limit
+          arguments: [5]
+        - name: function-result-limit
+          arguments: [3]
+        # 先に return して、主な処理を浅い字下げで書かせる。変数の範囲が広がる場合は落とさない
+        - name: early-return
+          arguments: [preserve-scope]
+        - name: indent-error-flow
+          arguments: [preserve-scope]
+        - name: superfluous-else
+          arguments: [preserve-scope]
+        # util や common のような、何が入っているかわからないパッケージ名を止める
+        - name: package-naming
+          arguments:
+            # 初期設定の util・common・misc・types などに足すもの
+            - user-defined-bad-names: [helper, helpers, shared, utilities, miscellaneous]
+        # main と init 以外で os.Exit や log.Fatal を呼ぶのを止める。defer が動かず、テストもできない
+        - name: deep-exit
+    gocognit:
+      # 10 にすると、二重ループとエラー処理だけの、普通に読める関数まで落ちる
+      min-complexity: 15
+    funlen:
+      lines: 60
+      # exhaustive が全部の case を書かせるので、これより小さくすると、種類の多い定数の switch と両立しない
+      statements: 50
+      ignore-comments: true
+    gosec:
+      # 直し方がわかりにくいもの
+      # - G705: HTML は html/template で書く。ほかの応答は json.NewEncoder(w) などか、io.Writer を受け取る
+      #   関数で書く。html.EscapeString は使わない。HTML 以外では文字が化ける
+      # - G404: 再試行のゆらぎは、rand.N[time.Duration] を func(time.Duration) time.Duration の引数として渡す
+      # - G110: io.LimitReader で止めるだけだと、上限を超えた分が黙って捨てられる。上限より1バイト多く読み、
+      #   超えていたらエラーにする
+      # - G125: url.PathEscape だけでは「..」が残る。ID なら、使える文字かどうかを先に確かめる
+      # - G401・G501・G505 で MD5 や SHA-1 が外部の仕様なら、コードでは直せない。人間が除外を足す
+      # - G302・G306: 実行できるファイルや、ほかの利用者が読むファイルは、os.Create のあとに f.Chmod で権限を付ける
+      # - G707: メールの宛先は mail.ParseAddress を通し、その Address を渡す
+      excludes:
+        # コードに書いた秘密。tokenURL のような名前の URL まで落ちる。秘密は専用の道具で調べる
+        - G101
+        # エラーの無視。errcheck と重なる
+        - G104
+        # 整数の変換であふれる間違い。len の大きさを確かめてから変換しても落ちる
+        - G115
+        # 変数でのコマンド実行。数値を渡すだけで落ちる。外からの入力が届く場合は G702 が見る
+        - G204
+        # 変数のパスを開くこと。引数で受け取るだけで落ちる。外からの入力が届く場合は G703 が見る。
+        # G703 で落ちたら、HTTP で受けた名前は os.Root で開き、環境変数のパスは cmd/ で読んで引数で渡す
+        - G304
+        # 秘密らしい名前のフィールドを JSON にすること。access_token を返す OAuth の普通の応答まで落ちる
+        - G117
+        # 外から受けた値で通信先を決めること。固定のホストに ID を付けるだけで、エスケープしても落ちる。
+        # 利用者が決めた URL に接続する処理は、linter では守れないので、レビューで見る
+        - G704
+        # 外から受けた値で転送先を決めること。転送先を確かめたコードを落とし、確かめないコードを通すことがある
+        - G710
+    exhaustive:
+      # mapliteral は、あとから足す空の map まで落ちるので見送る。typeswitch は、使わないポインター型まで求められるので見送る
+      check: [switch]
+      # default があっても漏れを許さない。足した定数が default に黙って流れるのを止める（初期設定と同じ値だが、要なので明示する）
+      default-signifies-exhaustive: false
+      # 標準ライブラリの、種類の多い定数は全部を書かせない。土日だけを調べる switch や、100個を超える syscall のエラー番号など
+      ignore-constants: ['^(reflect|time|syscall|go/token|go/ast|net/http|log/slog|io/fs|database/sql|crypto(/tls|/x509)?|encoding/json/jsontext|go/types|math/big)\.']
+    staticcheck:
+      checks:
+        # バグを見つける検査。初期設定では S・ST・QF の多くも動くが、種類ごとに理由を確かめて足す。
+        # 「if err != nil {}」のような空の処理で errcheck を逃れるのも、SA9003 が止める
+        - SA*
+        # 同じ動きを、より簡単に書けるコードを止める。書き方が1つに決まり、迷わない
+        # S1025 で落ちた Error() を持つ文字列型は、string(e) ではなく e.Error() にする。表示が変わる
+        - S1*
+        # Go の流儀。命名（userID、errNotFound）、エラー文、レシーバー名などをそろえる。
+        # ST1003 と ST1016 は初期設定では無効だが、新しいコードなら最初からそろえられるので有効にする
+        - ST*
+        # コメントの形式は見送る。形を満たすだけの、中身のないコメントが増える
+        - -ST1000
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        # 「var x int = f()」の型の省略は見送る。型を書いた方が読みやすいこともある
+        - -ST1023
+        # 定数を順に比べる if や switch を、switch s { case ... } に書き換えさせる。exhaustive を逃れる書き方を塞ぐ
+        - QF1002
+        - QF1003
+        # ほかの QF*（書き換えの提案）は見送り。どちらでも正しい書き方の好みなので、直す手間に見合わない
+    govet:
+      # 初期設定で動く検査に足すもの
+      # 次の2つは試したうえで見送った
+      # - shadow: 「if err := f(); err != nil」のような普通の書き方まで落ちる
+      # - fieldalignment: バグではなくメモリの節約。読みやすい並び順を崩してまで直さない
+      enable:
+        # 必ず nil になる値の参照と、結果が決まっている nil の条件を止める
+        - nilness
+        # 構造体のコピーに書き込み、元の値が変わらない間違いを止める
+        - unusedwrite
+        # sort.Slice にスライス以外を渡し、実行時に panic する間違いを止める
+        - sortslice
+        # reflect.Value を == で比べる間違いを止める。中身の値は比べられない
+        - reflectvaluecompare
+        # エラーを reflect.DeepEqual で比べる間違いを止める。errors.Is か errors.As を使う
+        - deepequalerrors
+    errcheck:
+      # 念のための片付けは、済んでいるときのエラーを除いてから errors.Join でまとめる。tx.Rollback の
+      # sql.ErrTxDone など。除かないと、成功した処理までエラーになる。結果が決まったあとの片付けの失敗は、返さずに
+      # 記録する。返すと、済んだ処理がやり直されることがある。defer でまとめるときは、戻り値に名前を付ける
+      # 「_ = f()」や「v, _ := f()」も止める。初期設定の false だと、_ に代入するだけで検査を黙らせられる
+      check-blank: true
+      # 「s := v.(string)」を止め、「s, ok := v.(string)」で成否を確かめさせる。前者は型が違うと panic する
+      check-type-assertions: true
+
+issues:
+  # 指摘を省かずにすべて出す。初期設定では、同じ文面は3件、linter ごとに50件までしか出ず、
+  # 残りがあることも表示されない
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # 同じ行の指摘もすべて出す。初期設定の true だと1行に1件だけになり、ほかの linter の指摘が隠れる
+  uniq-by-line: false
+
+formatters:
+  enable:
+    # goimports は使わない。足りない import を推測で足すので、HTML を返すコードに、エスケープしない text/template が
+    # 黙って入ることがある。書きかけの import も消す。過不足はコンパイルエラーでわかる
+    - gofumpt
+    - gci
+  settings:
+    gci:
+      # localmodule は go.mod のモジュール名を見るので、プロジェクトを作るたびに書き換えなくてよい
+      sections:
+        - standard
+        - default
+        - localmodule
+  exclusions:
+    # linters と同じ理由。片方だけだと、run が指摘する整形の崩れを fmt が直さない
+    generated: disable
+    paths: [^internal/gen/]
