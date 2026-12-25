@@ -36,6 +36,7 @@ linters:
     - noctx
     # 受け取った ctx を使わず、context.Background() などを新しく作って渡すのを止める。
     # 後片付けのように中断から切り離したいときは、context.WithoutCancel(ctx) を使う
+    # defer などの無名関数の中で r.Context() を呼ぶと落ちる。外で ctx := r.Context() と書いて使う
     - contextcheck
     # 弱い乱数や暗号、広すぎる権限、外からの入力がそのまま届く処理など、危険な書き方を止める。
     # SQL の組み立ては一部しか見つからない。値は必ずプレースホルダーで渡す
@@ -87,7 +88,7 @@ linters:
     - rowserrcheck
     # time.Duration どうしの掛け算を止める。単位が二重にかかる
     - durationcheck
-    # go.mod に残した、手元のフォルダを指す replace を止める
+    # go.mod の replace を止める。手元のフォルダを指すものも、フォークを指すものも落ちる
     - gomoddirectives
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
