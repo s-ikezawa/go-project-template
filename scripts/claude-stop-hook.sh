@@ -26,7 +26,8 @@ output=""
 for task in lint test:cached; do
 	if ! result=$(mise run "$task" 2>&1); then
 		failed+=("mise run $task")
-		# 長すぎる出力は Claude に届かないので、検査ごとに先頭だけを渡す
+		# 長すぎる出力は Claude に届かないので、成功したパッケージの行を除き、検査ごとに先頭だけを渡す
+		result=$(grep -vE '^(ok|\?)[[:space:]]' <<<"$result")
 		output+=$'\n\n'"== mise run $task"$'\n'"${result:0:4000}"
 	fi
 done
