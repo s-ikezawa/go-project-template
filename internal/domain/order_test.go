@@ -90,3 +90,20 @@ func TestOrderCancel(t *testing.T) {
 		t.Errorf("2回目の Cancel() error = %v, want %v", err, domain.ErrAlreadyCanceled)
 	}
 }
+
+func TestRestoreOrder(t *testing.T) {
+	want, err := placeOrder(t, 2).Cancel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := domain.OrderRecord{ID: "o1", ProductID: "p1", Quantity: 2, UnitPrice: 120, Status: domain.OrderCanceled}
+	if got, err := domain.RestoreOrder(record); got != want || err != nil {
+		t.Errorf("RestoreOrder() = %+v, %v, want %+v", got, err, want)
+	}
+
+	record.Status = "unknown"
+	_, err = domain.RestoreOrder(record)
+	if !errors.Is(err, domain.ErrCorruptedOrder) || errors.Is(err, domain.ErrInvalidOrder) {
+		t.Errorf("RestoreOrder() error = %v, want %v", err, domain.ErrCorruptedOrder)
+	}
+}

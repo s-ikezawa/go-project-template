@@ -50,15 +50,68 @@ func TestOrderFlow(t *testing.T) {
 	}
 }
 
-func TestServeStopsWithContext(t *testing.T) {
+// 受けている要求を終わらせてから止まることを確かめる。
+func TestServeFinishesRequests(t *testing.T) {
 	var lc net.ListenConfig
 	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := serve(ctx, listener, http.NotFoundHandler()); err != nil {
+	served := make(chan error, 1)
+	go func() {
+		served <- serve(ctx, listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cancel()
+			// 新しい接続を受けなくなるまで、つまり停止が始まるまで待つ
+			for conn, err := dial(r.Context(), listener); err == nil; conn, err = dial(r.Context(), listener) {
+				if err := conn.Close(); err != nil {
+					t.Error(err)
+				}
+			}
+			w.WriteHeader(http.StatusTeapot)
+		}))
+	}()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+listener.Addr().String(), http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("受けていた要求が切られた: %v", err)
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if resp.StatusCode != http.StatusTeapot {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusTeapot)
+	}
+	if err := <-served; err != nil {
 		t.Errorf("serve() error = %v, want nil", err)
+	}
+}
+
+func dial(ctx context.Context, listener net.Listener) (net.Conn, error) {
+	var d net.Dialer
+	return d.DialContext(ctx, "tcp", listener.Addr().String())
+}
+
+func TestNewPrices(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := w.Write([]byte(`{"unit_price":350}`)); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	for url, want := range map[string]int{"": 120, server.URL: 350} {
+		prices, err := newPrices(url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := prices.UnitPrice(t.Context(), "sample"); got != want || err != nil {
+			t.Errorf("newPrices(%q): UnitPrice() = %d, %v, want %d", url, got, err, want)
+		}
 	}
 }

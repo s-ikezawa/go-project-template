@@ -12,6 +12,21 @@ var (
 	ErrAlreadyCanceled = errors.New("order already canceled")
 )
 
+// ErrCorruptedOrder は、保存されていた注文が壊れていることを表す。相手の間違いではない。
+var ErrCorruptedOrder = errors.New("corrupted order")
+
+// InvalidOrderError は、注文を受けられない理由を持つ。ErrInvalidOrder として判定できる。
+// 理由は相手にそのまま見せるので、内部の事情を書かない。
+type InvalidOrderError struct{ reason string }
+
+func invalidOrder(format string, args ...any) error {
+	return InvalidOrderError{reason: fmt.Sprintf(format, args...)}
+}
+
+func (e InvalidOrderError) Error() string { return ErrInvalidOrder.Error() + ": " + e.reason }
+
+func (InvalidOrderError) Unwrap() error { return ErrInvalidOrder }
+
 // OrderStatus は、注文の状態を表す。
 type OrderStatus string
 
@@ -30,10 +45,10 @@ type Item struct {
 // NewItem は、注文する商品と数を確かめる。
 func NewItem(productID string, quantity int) (Item, error) {
 	if productID == "" {
-		return Item{}, fmt.Errorf("%w: product id is required", ErrInvalidOrder)
+		return Item{}, invalidOrder("product id is required")
 	}
 	if quantity <= 0 {
-		return Item{}, fmt.Errorf("%w: quantity must be positive, got %d", ErrInvalidOrder, quantity)
+		return Item{}, invalidOrder("quantity must be positive, got %d", quantity)
 	}
 	return Item{productID: productID, quantity: quantity}, nil
 }
@@ -49,12 +64,37 @@ type Order struct {
 // PlaceOrder は、新しい注文を作る。単価は、注文したときの円の金額で、あとから変わらない。
 func PlaceOrder(id string, item Item, unitPrice int) (Order, error) {
 	if id == "" || item == (Item{}) {
-		return Order{}, fmt.Errorf("%w: id and item are required", ErrInvalidOrder)
+		return Order{}, invalidOrder("id and item are required")
 	}
 	if unitPrice < 0 {
-		return Order{}, fmt.Errorf("%w: unit price must not be negative, got %d", ErrInvalidOrder, unitPrice)
+		return Order{}, invalidOrder("unit price must not be negative, got %d", unitPrice)
 	}
 	return Order{id: id, item: item, unitPrice: unitPrice, status: OrderPlaced}, nil
+}
+
+// OrderRecord は、保存する注文の値。
+type OrderRecord struct {
+	ID        string
+	ProductID string
+	Quantity  int
+	UnitPrice int
+	Status    OrderStatus
+}
+
+// RestoreOrder は、保存した値から注文を戻す。DB などの repository だけが使う。
+// 新しい注文の決まりは確かめない。あとから決まりを厳しくしても、前の注文を読める。
+func RestoreOrder(r OrderRecord) (Order, error) {
+	switch r.Status {
+	case OrderPlaced, OrderCanceled:
+	default:
+		return Order{}, fmt.Errorf("%w: id %q, status %q", ErrCorruptedOrder, r.ID, r.Status)
+	}
+	return Order{
+		id:        r.ID,
+		item:      Item{productID: r.ProductID, quantity: r.Quantity},
+		unitPrice: r.UnitPrice,
+		status:    r.Status,
+	}, nil
 }
 
 // ID は、注文の番号を返す。

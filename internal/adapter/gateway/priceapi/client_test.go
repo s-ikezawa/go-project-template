@@ -1,9 +1,11 @@
 package priceapi_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -81,9 +83,32 @@ func TestUnitPriceTimeout(t *testing.T) {
 }
 
 func TestNewRejectsInvalidURL(t *testing.T) {
-	for _, url := range []string{"", "localhost:8081", "ftp://example.com", "http://", "http://%zz"} {
-		if _, err := priceapi.New(url, time.Second); err == nil {
-			t.Errorf("New(%q) error = nil, want error", url)
+	for _, baseURL := range []string{"", "localhost:8081", "ftp://example.com", "http://", "http://%zz", withPassword("ftp", "h"), withPassword("http", "h:x")} {
+		if _, err := priceapi.New(baseURL, time.Second); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("New(%q) error = %v", baseURL, err)
 		}
 	}
+}
+
+func TestUnitPriceUnauthorized(t *testing.T) {
+	client := newClient(t, time.Minute, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
+	if _, err := client.UnitPrice(t.Context(), "p1"); err == nil || errors.Is(err, usecase.ErrUnavailable) {
+		t.Errorf("UnitPrice() error = %v, ErrUnavailable ではないエラーになるはず", err)
+	}
+}
+
+func TestUnitPriceCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	client := newClient(t, time.Minute, func(_ http.ResponseWriter, r *http.Request) {
+		cancel()
+		<-r.Context().Done()
+	})
+	if _, err := client.UnitPrice(ctx, "p1"); !errors.Is(err, context.Canceled) {
+		t.Errorf("UnitPrice() error = %v, want %v", err, context.Canceled)
+	}
+}
+
+func withPassword(scheme, host string) string {
+	u := url.URL{Scheme: scheme, Host: host, User: url.UserPassword("u", "secret")}
+	return u.String()
 }

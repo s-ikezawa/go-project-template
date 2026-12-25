@@ -16,7 +16,12 @@ import (
 
 const maxBodyBytes = 1 << 20
 
-var errInvalidResponse = errors.New("invalid response")
+var (
+	// URL はエラーに入れない。URL に書いたパスワードが、ログに残る
+	errInvalidURL       = errors.New("price url must be an absolute http(s) url")
+	errInvalidResponse  = errors.New("invalid response")
+	errUnexpectedStatus = errors.New("unexpected status")
+)
 
 // Client は、usecase.Prices の実装。
 type Client struct {
@@ -28,10 +33,10 @@ type Client struct {
 func New(baseURL string, timeout time.Duration) (*Client, error) {
 	base, err := url.Parse(baseURL)
 	if err != nil {
-		return nil, fmt.Errorf("parse price url: %w", err)
+		return nil, errInvalidURL
 	}
 	if (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
-		return nil, fmt.Errorf("price url must be an absolute http(s) url, got %q", baseURL)
+		return nil, errInvalidURL
 	}
 	return &Client{endpoint: base.JoinPath("prices"), http: &http.Client{Timeout: timeout}}, nil
 }
@@ -51,19 +56,28 @@ func (c *Client) UnitPrice(ctx context.Context, productID string) (price int, er
 	}
 	defer func() { err = errors.Join(err, resp.Body.Close()) }()
 
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return 0, fmt.Errorf("price: %w", usecase.ErrNotFound)
-	default:
-		return 0, fmt.Errorf("%w: get price: status %d", usecase.ErrUnavailable, resp.StatusCode)
+	if err := checkStatus(resp.StatusCode); err != nil {
+		return 0, fmt.Errorf("get price: %w", err)
 	}
-
 	price, err = decodePrice(resp.Body)
 	if err != nil {
 		return 0, fmt.Errorf("%w: decode price: %w", usecase.ErrUnavailable, err)
 	}
 	return price, nil
+}
+
+// checkStatus は、時間を置けば成功しそうなものだけを ErrUnavailable にする。400 や 401 は、こちらの間違いなので分ける。
+func checkStatus(status int) error {
+	switch {
+	case status == http.StatusOK:
+		return nil
+	case status == http.StatusNotFound:
+		return usecase.ErrNotFound
+	case status == http.StatusTooManyRequests || status >= http.StatusInternalServerError:
+		return fmt.Errorf("%w: status %d", usecase.ErrUnavailable, status)
+	default:
+		return fmt.Errorf("%w: %d", errUnexpectedStatus, status)
+	}
 }
 
 func decodePrice(body io.Reader) (int, error) {

@@ -22,6 +22,12 @@ func (s failingStore) InTx(context.Context, func(context.Context, usecase.Tx) er
 	return s.err
 }
 
+// sdkError は、相手のサービスの状態を持つエラー。
+type sdkError struct{}
+
+func (sdkError) Error() string   { return "secret detail" }
+func (sdkError) StatusCode() int { return http.StatusForbidden }
+
 // fixedPrices は、どの商品にも同じ単価を返す。
 type fixedPrices int
 
@@ -55,12 +61,12 @@ func TestPlace(t *testing.T) {
 			wantBody: `{"error":"invalid order: quantity must be positive, got 0"}`,
 		},
 		"在庫が足りない": {
-			body: valid, storeErr: domain.ErrInsufficientStock, want: http.StatusConflict,
-			wantBody: `{"error":"place order: insufficient stock"}`,
+			body: valid, storeErr: fmt.Errorf("secret detail: %w", domain.ErrInsufficientStock), want: http.StatusConflict,
+			wantBody: `{"error":"insufficient stock"}`,
 		},
 		"外部のサービスの失敗の中身は返さない": {
 			body: valid, storeErr: fmt.Errorf("%w: secret detail", usecase.ErrUnavailable), want: http.StatusServiceUnavailable,
-			wantBody: `{"error":"Service Unavailable"}`,
+			wantBody: `{"error":"service unavailable"}`,
 		},
 		"知らないエラーの中身は返さない": {
 			body: valid, storeErr: errors.New("secret detail"), want: http.StatusInternalServerError,
@@ -84,14 +90,26 @@ func TestCancelErrors(t *testing.T) {
 	tests := map[string]struct {
 		storeErr error
 		want     int
+		wantBody string
 	}{
-		"注文がない":  {storeErr: usecase.ErrNotFound, want: http.StatusNotFound},
-		"取り消し済み": {storeErr: domain.ErrAlreadyCanceled, want: http.StatusConflict},
+		"注文がない": {
+			storeErr: fmt.Errorf("%w: secret detail", usecase.ErrNotFound), want: http.StatusNotFound,
+			wantBody: `{"error":"not found"}`,
+		},
+		"取り消し済み": {
+			storeErr: domain.ErrAlreadyCanceled, want: http.StatusConflict,
+			wantBody: `{"error":"order already canceled"}`,
+		},
+		"相手のサービスの状態は返さない": {
+			storeErr: sdkError{}, want: http.StatusInternalServerError,
+			wantBody: `{"error":"Internal Server Error"}`,
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			if rec := post(t, tt.storeErr, "/orders/o1/cancel", ""); rec.Code != tt.want {
-				t.Errorf("status = %d, want %d", rec.Code, tt.want)
+			rec := post(t, tt.storeErr, "/orders/o1/cancel", "")
+			if got := strings.TrimSpace(rec.Body.String()); rec.Code != tt.want || got != tt.wantBody {
+				t.Errorf("応答 = %d %s, want %d %s", rec.Code, got, tt.want, tt.wantBody)
 			}
 		})
 	}

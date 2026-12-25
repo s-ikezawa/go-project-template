@@ -63,15 +63,28 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 | `internal/adapter/controller` | ControllersとPresenters。Goでは`handler`と呼ぶことが多い |
 | `internal/adapter/repository`、`internal/adapter/gateway` | Gateways。図では分けていない |
 
+### 保存先をDBに替えるとき
+
+- `usecase.Store`の約束は、コメントに書いてあります。特に、同時に動いても在庫を超えて売らないようにします。PostgreSQLの初期設定で`SELECT`と`UPDATE`を並べるだけでは守れません。
+- 保存先のテストから`storetest.Run`を呼びます。`memory`と同じ確認が、本物のDBに対して動きます。DBが要るので、`//go:build integration`を付けます。
+- 保存した値は、`domain.RestoreOrder`で注文に戻します。`domain.PlaceOrder`は、新しい注文を作るときだけ使います。
+- 見つからないことは`usecase.ErrNotFound`で返します。ほかのエラーは、`%w`で包んで返します。中身は記録だけされ、相手には見えません。
+
+### ポート
+
 ポートは、次のように扱います。
 
 - **output port**: 保存先やほかのサービスなど、`usecase`から外を呼ぶときのインターフェースです。`internal/usecase`に置き、`adapter`で実装します。見本では`usecase.Store`と`usecase.Tx`と`usecase.Prices`です。
 - **input port**: インターフェースは作りません。`restapi`は`usecase.Orders`を直接呼びます。外から内へのインポートなので、規則は守られます。実装が1つだけのインターフェースは、直す場所を増やすだけです。差し替えが必要になったら、使う側の`adapter`に作ります。
 - **Presenterへの出力**: `usecase`は結果を戻り値で返し、`restapi`がJSONに変えます。
 
+### 規則
+
 ほかの場所にGoのファイルを置いたときと、表にないものをインポートしたときは、`mise run lint`が落ちます。`adapter`どうしもインポートできません。また、`repository`では`net/http`とEchoを、`gateway`では`database/sql`とEchoを、`controller`では`database/sql`を使えません。
 
 `adapter`を足すときは、`.go-arch-lint.yml`の`components`と`deps`に、`memory`と同じ形で1つずつ書き足します。
+
+テストの偽物は、`internal/usecase/order_test.go`の`fakeStore`のように、手で小さく書きます。モックを生成して置く場所は、用意していません。
 
 規則を緩めると、`testdata/arch`のわざと破ったコードが通るようになり、`mise run lint`が落ちます。
 
@@ -89,7 +102,7 @@ HTTPのフレームワークは[Echo](https://echo.labstack.com/) v5です。知
 | 認証 | トークンの取り出しは`restapi`のミドルウェア、確認の方法は`usecase`のインターフェースと`gateway` |
 | 「この人が取り消してよいか」などの権限 | `usecase`か`domain` |
 
-Echoをやめるときは、`restapi`を書き直し、`.golangci.yml`のEchoの規則と、`testdata/arch/std`の`bad_echo.go`を消します。
+Echoをやめるときに書き直すのは、`restapi`だけです。
 
 ### 見本
 

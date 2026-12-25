@@ -26,21 +26,33 @@ func handleError(c *echo.Context, err error) {
 }
 
 // errorStatus は、エラーを HTTP の状態と、相手に見せる文に変える。業務のエラーを足したら、ここにも足す。
-// 外部のサービスの失敗と、知らないエラーの中身は、相手に見せない。
+// err.Error() は返さない。包まれた SQL や SDK のエラーまで、相手に見えてしまう。
 func errorStatus(err error) (status int, message string) {
+	if invalid, ok := errors.AsType[domain.InvalidOrderError](err); ok {
+		return http.StatusBadRequest, invalid.Error()
+	}
 	switch {
-	case errors.Is(err, domain.ErrInvalidOrder):
-		return http.StatusBadRequest, err.Error()
 	case errors.Is(err, usecase.ErrNotFound):
-		return http.StatusNotFound, err.Error()
-	case errors.Is(err, domain.ErrInsufficientStock), errors.Is(err, domain.ErrAlreadyCanceled):
-		return http.StatusConflict, err.Error()
+		return http.StatusNotFound, usecase.ErrNotFound.Error()
+	case errors.Is(err, domain.ErrInsufficientStock):
+		return http.StatusConflict, domain.ErrInsufficientStock.Error()
+	case errors.Is(err, domain.ErrAlreadyCanceled):
+		return http.StatusConflict, domain.ErrAlreadyCanceled.Error()
 	case errors.Is(err, usecase.ErrUnavailable):
-		return http.StatusServiceUnavailable, http.StatusText(http.StatusServiceUnavailable)
+		return http.StatusServiceUnavailable, usecase.ErrUnavailable.Error()
 	}
-	// 道がない、本文が大きすぎるなど、echo が決めた状態
-	if status := echo.StatusCode(err); status != 0 {
-		return status, http.StatusText(status)
+	status = echoStatus(err)
+	return status, http.StatusText(status)
+}
+
+// echoStatus は、URL がない、本文が大きすぎるなど、echo が決めた状態を返す。ほかのエラーは 500 にする。
+// 包まれたエラーからは探さない。SDK のエラーが持つ、相手のサービスの状態を返してしまう。
+func echoStatus(err error) int {
+	if httpErr, ok := errors.AsType[*echo.HTTPError](err); ok {
+		return httpErr.Code
 	}
-	return http.StatusInternalServerError, http.StatusText(http.StatusInternalServerError)
+	if status := echo.StatusCode(err); status != 0 && errors.Unwrap(err) == nil {
+		return status
+	}
+	return http.StatusInternalServerError
 }

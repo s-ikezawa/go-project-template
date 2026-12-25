@@ -24,9 +24,15 @@ import (
 )
 
 const (
+	// 途中で止まった相手の接続が、残り続けないようにする
 	readHeaderTimeout = 5 * time.Second
-	shutdownTimeout   = 10 * time.Second
-	priceTimeout      = 3 * time.Second
+	readTimeout       = 10 * time.Second
+	idleTimeout       = 2 * time.Minute
+	// 応答を書き終えるまでの上限。長く送り続ける応答を足すときは、その処理だけ http.ResponseController で延ばす
+	writeTimeout = 30 * time.Second
+	// 本文を読んでいる要求も終わらせられるように、readTimeout より長くする
+	shutdownTimeout = 15 * time.Second
+	priceTimeout    = 3 * time.Second
 )
 
 func main() {
@@ -36,6 +42,8 @@ func main() {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// 停止を待つ間にもう一度 Ctrl-C を押すと、すぐに終わるようにする
+	context.AfterFunc(ctx, stop)
 	err := run(ctx, *addr, *priceURL, logger)
 	stop()
 	if err != nil {
@@ -81,7 +89,13 @@ func newPrices(priceURL string) (usecase.Prices, error) {
 
 // serve は、ctx が終わるまで要求を受け、受けている分を終わらせてから戻る。
 func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: readHeaderTimeout}
+	server := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
+	}
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
 

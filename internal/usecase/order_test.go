@@ -13,9 +13,10 @@ var errSave = errors.New("save failed")
 
 // fakeStore は、1つの注文と在庫だけを持つ保存先。adapter の実装は、ここからは使えない。
 type fakeStore struct {
-	order   domain.Order
-	stock   domain.Stock
-	saveErr error
+	order    domain.Order
+	stock    domain.Stock
+	saveErr  error
+	stockErr error
 }
 
 func (s *fakeStore) InTx(ctx context.Context, fn func(context.Context, usecase.Tx) error) error {
@@ -42,6 +43,9 @@ func (s *fakeStore) SaveOrder(_ context.Context, order domain.Order) error {
 }
 
 func (s *fakeStore) SaveStock(_ context.Context, stock domain.Stock) error {
+	if s.stockErr != nil {
+		return s.stockErr
+	}
 	s.stock = stock
 	return nil
 }
@@ -54,9 +58,10 @@ type fakePrices struct {
 
 func (p fakePrices) UnitPrice(context.Context, string) (int, error) { return p.unitPrice, p.err }
 
-func newFakeStore(t *testing.T, available int) *fakeStore {
+// newFakeStore は、p1 の在庫が3つある保存先を作る。
+func newFakeStore(t *testing.T) *fakeStore {
 	t.Helper()
-	stock, err := domain.NewStock("p1", available)
+	stock, err := domain.NewStock("p1", 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +71,7 @@ func newFakeStore(t *testing.T, available int) *fakeStore {
 func newID() string { return "o1" }
 
 func TestPlaceAndCancel(t *testing.T) {
-	store := newFakeStore(t, 3)
+	store := newFakeStore(t)
 	orders := usecase.NewOrders(store, fakePrices{unitPrice: 120}, newID)
 
 	placed, err := orders.Place(t.Context(), "p1", 2)
@@ -111,7 +116,7 @@ func TestPlaceErrors(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			store := newFakeStore(t, 3)
+			store := newFakeStore(t)
 			store.saveErr = tt.saveErr
 			_, err := usecase.NewOrders(store, fakePrices{err: tt.priceErr}, newID).Place(t.Context(), tt.productID, tt.quantity)
 			if !errors.Is(err, tt.want) {
@@ -125,7 +130,7 @@ func TestPlaceErrors(t *testing.T) {
 }
 
 func TestCancelErrors(t *testing.T) {
-	orders := usecase.NewOrders(newFakeStore(t, 3), fakePrices{}, newID)
+	orders := usecase.NewOrders(newFakeStore(t), fakePrices{}, newID)
 	if _, err := orders.Cancel(t.Context(), "o1"); !errors.Is(err, usecase.ErrNotFound) {
 		t.Errorf("注文がない: Cancel() error = %v, want %v", err, usecase.ErrNotFound)
 	}
@@ -138,5 +143,13 @@ func TestCancelErrors(t *testing.T) {
 	}
 	if _, err := orders.Cancel(t.Context(), "o1"); !errors.Is(err, domain.ErrAlreadyCanceled) {
 		t.Errorf("2回目: Cancel() error = %v, want %v", err, domain.ErrAlreadyCanceled)
+	}
+}
+
+func TestPlaceReturnsStockSaveError(t *testing.T) {
+	store := newFakeStore(t)
+	store.stockErr = errSave
+	if _, err := usecase.NewOrders(store, fakePrices{}, newID).Place(t.Context(), "p1", 1); !errors.Is(err, errSave) {
+		t.Errorf("Place() error = %v, want %v", err, errSave)
 	}
 }
