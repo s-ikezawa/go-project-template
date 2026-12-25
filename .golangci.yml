@@ -20,11 +20,20 @@ linters:
     - nilerr
     # err2 を確かめたのに、nil だとわかっている err を返すような、変数の取り違えを止める
     - nilnesserr
+    # 定数を足したのに、switch に処理を足し忘れる間違いを止める
+    - exhaustive
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
     generated: disable
   settings:
+    exhaustive:
+      # mapliteral は、あとから足す空の map まで落ちるので見送る。typeswitch は、使わないポインター型まで求められるので見送る
+      check: [switch]
+      # default があっても漏れを許さない。足した定数が default に黙って流れるのを止める（初期設定と同じ値だが、要なので明示する）
+      default-signifies-exhaustive: false
+      # 土日だけを調べるような switch で、すべての曜日や型の種類を書かせない
+      ignore-constants: ['^(reflect|time)\.']
     staticcheck:
       checks:
         # バグを見つける検査。初期設定では S・ST・QF の多くも動くが、種類ごとに理由を確かめて足す。
