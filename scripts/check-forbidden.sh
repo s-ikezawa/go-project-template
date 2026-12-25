@@ -41,8 +41,10 @@ forbid() {
 # lint の指摘を黙らせるコメント。理由があっても禁止する。
 # nolintlint では守りきれない。「//nolint:errcheck,nolintlint」で nolintlint 自身を黙らせられる。
 # //lint: は unused を、//exhaustive は exhaustive を、#nosec と gosec:disable は gosec を、
-# revive:disable は revive を黙らせる。独自の書き方を持つ linter を足すときは、ここにも足す
-forbid -i 'nolint|//lint:|//exhaustive|#nosec|gosec:disable|revive:disable' \
+# revive:disable は revive を、gocognit:ignore は gocognit を、
+# bodyclose:handled は bodyclose を、@contextcheck は contextcheck を黙らせる。
+# 有効な linter のソースを調べて並べた。linter を足すときや版を上げるときは、新しい書き方がないかを確かめる
+forbid -i 'nolint|//lint:|//exhaustive|#nosec|gosec:disable|revive:disable|gocognit:ignore|bodyclose:handled|@contextcheck' \
 	'lint を黙らせるコメントは使えません。指摘されたコードを直してください。
 本当に例外が必要なときは、自分で除外を足さず、理由を添えて人間に相談してください。
 例外は .golangci.yml の linters.exclusions.rules に、パスと linter を絞って書きます。'
