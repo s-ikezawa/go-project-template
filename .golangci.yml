@@ -192,6 +192,10 @@ linters:
       statements: 50
       ignore-comments: true
     gosec:
+      # 直し方がわかりにくいもの
+      # - G705: HTML は html/template で書く。ほかの応答は json.NewEncoder(w) などか、io.Writer を受け取る
+      #   関数で書く。html.EscapeString は使わない。HTML 以外では文字が化ける
+      # - G302・G306: 実行できるファイルは、os.Create のあとに f.Chmod(0o755) とする
       excludes:
         # コードに書いた秘密。tokenURL のような名前の URL まで落ちる。秘密は専用の道具で調べる
         - G101
@@ -201,7 +205,8 @@ linters:
         - G115
         # 変数でのコマンド実行。数値を渡すだけで落ちる。外からの入力が届く場合は G702 が見る
         - G204
-        # 変数のパスを開くこと。引数で受け取るだけで落ちる。外からの入力が届く場合は G703 が見る
+        # 変数のパスを開くこと。引数で受け取るだけで落ちる。外からの入力が届く場合は G703 が見る。
+        # G703 で落ちたら、HTTP で受けた名前は os.Root で開き、環境変数のパスは cmd/ で読んで引数で渡す
         - G304
         # 秘密らしい名前のフィールドを JSON にすること。access_token を返す OAuth の普通の応答まで落ちる
         - G117
