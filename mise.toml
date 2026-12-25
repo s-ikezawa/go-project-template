@@ -11,4 +11,4 @@ postinstall = "hk install --mise"
 description = "Goのコードを検査する"
 # 設定名の間違いは golangci-lint run では見つからず、検査が黙って効かなくなるので、先に config verify で確かめる。
 # golangci-lint だけでは //nolint で黙らせられるので、スクリプトも必ず動かす
-run = ["golangci-lint config verify", "scripts/check-nolint.sh", "scripts/run-golangci-lint.sh"]
+run = ["golangci-lint config verify", "scripts/check-nolint.sh", "scripts/if-go-files.sh golangci-lint run"]
