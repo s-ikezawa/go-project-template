@@ -10,11 +10,18 @@ linters:
     # Go 公式の検査。書式の不一致やロックのコピーなど、コンパイルを通るバグを止める。
     # go test でも一部は動くが、全部ではない
     - govet
+    # 標準ライブラリの誤用、決して成り立たない条件、非推奨の API など、幅広いバグを止める
+    - staticcheck
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
     generated: disable
   settings:
+    staticcheck:
+      checks:
+        # バグを見つける検査。初期設定では S・ST・QF の多くも動くが、種類ごとに理由を確かめて足す。
+        # 「if err != nil {}」のような空の処理で errcheck を逃れるのも、SA9003 が止める
+        - SA*
     govet:
       # 初期設定で動く検査に足すもの
       # 次の2つは試したうえで見送った
