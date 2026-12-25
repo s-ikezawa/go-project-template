@@ -37,6 +37,16 @@ hooks {
   }
   // 衝突のない git merge は、pre-commit を呼ばない。別々には正しい変更が、合わせると壊れることがある
   ["pre-merge-commit"] {
+    // コミットしていないファイルのおかげで、壊れたマージが通るのを防ぐ
+    stash = "git"
+    steps {
+      ["lint"] { check = "mise run lint" }
+      ["test"] { check = "mise run test:cached" }
+    }
+  }
+  // git revert、cherry-pick、rebase は、コミットの前の検査を動かさない。プッシュの前に、今のコミットを確かめる
+  ["pre-push"] {
+    stash = "git"
     steps {
       ["lint"] { check = "mise run lint" }
       ["test"] { check = "mise run test:cached" }
