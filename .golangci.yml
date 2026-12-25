@@ -60,6 +60,8 @@ linters:
     - modernize
     # 使う検査は settings で選ぶ
     - gocritic
+    # グローバル変数を止める。どこからでも変えられ、テストどうしが影響し合う。読むだけの表は、switch を使う関数にする
+    - gochecknoglobals
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
