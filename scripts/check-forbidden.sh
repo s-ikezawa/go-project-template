@@ -87,6 +87,15 @@ if [[ -n "$bad" ]]; then
 	found=1
 fi
 
+# Go は、名前の終わりが _ios や _js などのファイルを、別の OS・CPU 用と見て使わない。上で使えるタグの分は除く
+other_os='aix|android|dragonfly|illumos|ios|js|netbsd|openbsd|plan9|solaris|wasip1'
+other_arch='386|arm|loong64|mips|mips64|mips64le|mipsle|ppc64|ppc64le|riscv64|s390x|wasm'
+named=$(grep -E "_($other_os|$other_arch|($other_os)_(amd64|arm64))(_test)?\\.go\$" <<<"$list" || true)
+if [[ -n "$named" ]]; then
+	printf '%s\n\n%s\n\n' "$named" 'このファイル名は、別の OS・CPU 用と見なされ、検査もテストもされません。末尾の語を変えてください（例: push_ios.go → ios_push.go）。' >&2
+	found=1
+fi
+
 # internal/gen は検査しないので、手で書いたコードを置かせない。目印は、Go が決めている生成コードの書き方
 if [[ -d internal/gen ]]; then
 	status=0
