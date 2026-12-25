@@ -4,6 +4,9 @@ linters:
   # 採用したものだけを動かす。初期設定の standard だと、選んだ理由のない linter も動き、
   # golangci-lint の版を上げたときに中身が変わりうる
   default: none
+  enable:
+    # エラーの無視を止める。Go ではエラーを捨ててもコンパイルが通り、失敗したまま処理が進む
+    - errcheck
 
 formatters:
   enable:
