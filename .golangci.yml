@@ -70,6 +70,10 @@ linters:
     - usetesting
     # テストの補助関数に t.Helper() を書かせる。失敗したときに、呼び出した行が表示される
     - thelper
+    # len や new など、組み込みの名前を変数や関数の名前に使うのを止める
+    - predeclared
+    # 何を返すかがわからない、値を書かない return を止める
+    - nakedret
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
@@ -87,6 +91,9 @@ linters:
         linters: [forbidigo]
         text: time\.Sleep
   settings:
+    nakedret:
+      # 短い関数でも許さない
+      max-func-lines: 0
     usetesting:
       context-background: true
       context-todo: true
