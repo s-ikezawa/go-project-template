@@ -74,6 +74,8 @@ linters:
     - predeclared
     # 何を返すかがわからない、値を書かない return を止める
     - nakedret
+    # 1つの型で、値レシーバーとポインターレシーバーを混ぜるのを止める。コピーに書き込む間違いのもとになる
+    - recvcheck
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # 本物の生成コードを置くときは、そのフォルダだけを paths で除外する
@@ -91,6 +93,9 @@ linters:
         linters: [forbidigo]
         text: time\.Sleep
   settings:
+    recvcheck:
+      # MarshalJSON は値、UnmarshalJSON はポインターが正しいので、組み込みの例外を使う
+      disable-builtin: false
     nakedret:
       # 短い関数でも許さない
       max-func-lines: 0
