@@ -68,7 +68,7 @@ HTTPのフレームワークは[Echo](https://echo.labstack.com/) v5です。知
 
 | もの | 置き場所 |
 | --- | --- |
-| slogの出力形式やレベル、環境変数やフラグの読み込み、サーバーの起動と停止 | `cmd/app`。loggerは引数で渡す |
+| slogの出力形式やレベル、環境変数やフラグの読み込み、サーバーの起動と停止 | `cmd/app`。loggerは引数で渡す。`slog.Info`のように直接呼ぶと、lintが落ちる |
 | 全体のミドルウェア（リクエストID、アクセスログ、panicからの復帰、本文の大きさの上限） | `restapi/middleware.go` |
 | ルートのまとめ | `restapi/router.go` |
 | 機能ごとのルートと処理 | `restapi/orders.go`のように、機能ごとに1ファイル。`register`でルートを登録し、`router.go`で呼ぶ |

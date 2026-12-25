@@ -206,6 +206,8 @@ linters:
     sloglint:
       # メッセージは固定の文にし、変わる値は属性で渡す。あとから検索と集計ができる
       static-msg: true
+      # slog.Info のように、共通の logger を直接呼ばせない。出力先やレベルは cmd で決め、作った logger を引数で渡す
+      no-global: all
       # ctx があるところでは InfoContext などに渡す
       context: scope
     recvcheck:
@@ -255,6 +257,9 @@ linters:
           msg: デバッグ出力を残さない。記録は slog、出力は io.Writer を受け取って fmt.Fprint を使う
         - pattern: ^context\.TODO$
           msg: 呼び出し元の ctx を渡す
+        # sloglint の no-global は、slog.Default() で取り出した logger を見逃す
+        - pattern: ^slog\.Default$
+          msg: logger は引数で受け取る。作るのは cmd だけ
         - pattern: ^time\.Sleep$
           msg: テストで時間を待たない。testing/synctest を使い、その中で時間を進めるには <-time.After(d) と書く
         - pattern: ^testing\.(common|T|B|F|TB)\.Skip(f|Now)?$
