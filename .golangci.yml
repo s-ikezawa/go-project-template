@@ -91,6 +91,13 @@ linters:
           arguments: [5]
         - name: function-result-limit
           arguments: [3]
+        # 先に return して、主な処理を浅い字下げで書かせる。変数の範囲が広がる場合は落とさない
+        - name: early-return
+          arguments: [preserve-scope]
+        - name: indent-error-flow
+          arguments: [preserve-scope]
+        - name: superfluous-else
+          arguments: [preserve-scope]
     gocognit:
       # 10 にすると、二重ループとエラー処理だけの、普通に読める関数まで落ちる
       min-complexity: 15
