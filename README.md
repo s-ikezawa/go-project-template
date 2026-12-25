@@ -42,6 +42,12 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 | `internal/adapter/restapi` | ControllersとPresenters。Goでは`handler`と呼ぶことが多い |
 | `internal/adapter/memory` | Gateways |
 
+ポートは、次のように扱います。
+
+- **output port**: 保存先など、`usecase`から外を呼ぶときのインターフェースです。`internal/usecase`に置き、`adapter`で実装します。見本では`usecase.Store`と`usecase.Tx`です。
+- **input port**: インターフェースは作りません。`restapi`は`usecase.Orders`を直接呼びます。外から内へのインポートなので、規則は守られます。実装が1つだけのインターフェースは、直す場所を増やすだけです。差し替えが必要になったら、使う側の`adapter`に作ります。
+- **Presenterへの出力**: `usecase`は結果を戻り値で返し、`restapi`がJSONに変えます。
+
 ほかの場所にGoのファイルを置いたときと、表にないものをインポートしたときは、`mise run lint`が落ちます。`adapter`どうしもインポートできません。
 
 `adapter`を足すときは、`.go-arch-lint.yml`の`components`と`deps`に、`memory`と同じ形で書き足します。
