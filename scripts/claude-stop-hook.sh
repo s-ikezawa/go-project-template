@@ -15,7 +15,7 @@ block() {
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || block "プロジェクトのフォルダに移動できませんでした"
 
-changes=$(git status --porcelain) || block "git status を実行できませんでした"
+changes=$(git status --porcelain --untracked-files=normal) || block "git status を実行できませんでした"
 if [[ -z "$changes" ]]; then
 	exit 0
 fi
