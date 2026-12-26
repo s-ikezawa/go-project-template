@@ -7,6 +7,8 @@ go = "1.27.5"
 golangci-lint = "2.16.0"
 hk = "2.18.0"
 betterleaks = "2.0.3"
+# 既知の脆弱性を調べる Go 公式の道具。使っている関数まで見るので、呼んでいない部分の脆弱性では落ちない
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
 
 [hooks]
 # クローンしたあとの mise install で、コミット前の検査（hk.pkl）を git に入れる。何度動いても重ならない
@@ -27,3 +29,9 @@ run = "scripts/if-go-files.sh go test -race -shuffle=on ./..."
 description = "Goのテストを、変わったパッケージだけ動かす"
 # -shuffle=on を付けると、変わっていないパッケージの結果が使い回されず、毎回すべて動く
 run = "scripts/if-go-files.sh go test -race ./..."
+
+[tasks.vuln]
+description = "使っているライブラリと Go に、既知の脆弱性がないか調べる"
+# lint やコミット前の検査には入れない。情報を https://vuln.go.dev から取るので、ネットワークがないと動かず、
+# コードを変えていなくても、ある日から落ちることがある
+run = "scripts/if-go-files.sh govulncheck ./..."
