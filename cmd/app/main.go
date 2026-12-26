@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"sync"
 	"syscall"
 	"time"
@@ -29,10 +30,11 @@ const (
 	writeTimeout = 30 * time.Second
 	// 受けている要求を終わらせられるように、httpserver.RequestTimeout より長くする。writeTimeout も同じ
 	shutdownTimeout = 25 * time.Second
-	// 途中で止まった処理の続きを進める間隔と、1回にかけてよい時間
+	// 途中で止まった処理の続きを進める間隔
 	resumeInterval = 10 * time.Second
-	resumeTimeout  = time.Minute
 )
+
+var errPanic = errors.New("panic")
 
 func main() {
 	addr := flag.String("addr", "localhost:8080", "待ち受けるアドレス")
@@ -62,7 +64,11 @@ func run(ctx context.Context, addr, priceURL string, logger *slog.Logger) error 
 		return fmt.Errorf("listen: %w", err)
 	}
 	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
+	return serveApp(ctx, listener, a, logger)
+}
 
+// serveApp は、ctx が終わるまで a を動かす。戻るときには、要求の処理も resume も終わっている。
+func serveApp(ctx context.Context, listener net.Listener, a app, logger *slog.Logger) error {
 	resumeCtx, stopResume := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { repeat(resumeCtx, resumeInterval, a.resume, logger) })
@@ -71,23 +77,31 @@ func run(ctx context.Context, addr, priceURL string, logger *slog.Logger) error 
 	return serve(ctx, listener, newServer(a.handler, logger))
 }
 
-// repeat は、ctx が終わるまで、f をすぐに1回と、そのあと interval ごとに動かす。
+// repeat は、ctx が終わるまで、f をすぐに1回と、そのあと interval ごとに動かす。f は、自分で時間の上限を付ける。
 func repeat(ctx context.Context, interval time.Duration, f func(ctx context.Context) error, logger *slog.Logger) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	for {
-		runCtx, cancel := context.WithTimeout(ctx, resumeTimeout)
+	// 次の時刻と停止が重なると、select はどちらも選ぶので、ここでも確かめる
+	for ctx.Err() == nil {
 		// 止めるために中断した分は、次に起動したときに続きを進めるので、失敗として記録しない
-		if err := f(runCtx); err != nil && ctx.Err() == nil {
+		if err := safely(ctx, f); err != nil && ctx.Err() == nil {
 			logger.ErrorContext(ctx, "resume failed", "error", err)
 		}
-		cancel()
 		select {
 		case <-ctx.Done():
-			return
 		case <-ticker.C:
 		}
 	}
+}
+
+// safely は、f の panic をエラーに変える。裏で動く処理の panic は、だれも受け止めず、API まで止めてしまう。
+func safely(ctx context.Context, f func(ctx context.Context) error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%w: %v\n%s", errPanic, r, debug.Stack())
+		}
+	}()
+	return f(ctx)
 }
 
 // app は、組み立てたプログラム。
@@ -103,9 +117,14 @@ func newApp(priceURL string, logger *slog.Logger) (app, error) {
 	if err != nil {
 		return app{}, fmt.Errorf("inventory: %w", err)
 	}
-	orders, err := ordering.New(ordering.Config{
-		Inventory: orderingInventory{stocks: stocks}, Logger: logger, PriceURL: priceURL,
-	})
+	return connect(stocks, orderingInventory{stocks: stocks}, priceURL, logger)
+}
+
+// connect は、注文のモジュールを在庫につなぐ。テストでは、途中で失敗する reservations を渡す。
+func connect(
+	stocks *inventory.Module, reservations ordering.Inventory, priceURL string, logger *slog.Logger,
+) (app, error) {
+	orders, err := ordering.New(ordering.Config{Inventory: reservations, Logger: logger, PriceURL: priceURL})
 	if err != nil {
 		return app{}, fmt.Errorf("ordering: %w", err)
 	}

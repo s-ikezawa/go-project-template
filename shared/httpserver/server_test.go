@@ -136,3 +136,36 @@ func TestRequestHasDeadline(t *testing.T) {
 		t.Errorf("期限までの時間 = %v, want 0 より長く %v 以下", left, httpserver.RequestTimeout)
 	}
 }
+
+// 同じ道を2つのモジュールが登録したら、起動できないことを確かめる。
+func TestDuplicateRoutePanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("New() が panic しない")
+		}
+	}()
+	httpserver.New(slog.New(slog.DiscardHandler), route(bind), route(bind))
+}
+
+type paramRoute func(c *echo.Context) error
+
+func (r paramRoute) RegisterRoutes(e *echo.Echo) { e.GET("/items/:id", echo.HandlerFunc(r)) }
+
+// 道に入れた番号を、相手が送ったとおりに1回だけ戻して読めることを確かめる。
+func TestPathParamIsUnescapedOnce(t *testing.T) {
+	for path, want := range map[string]string{
+		"SKU%3A1": "SKU:1", "SKU:1": "SKU:1", "a%2Fb": "a/b", "a+b": "a+b", "a%2Bb": "a+b", "a%20b": "a b",
+		"%E9%9D%B4%3A1": "靴:1", "%2541": "%41", "%2541%3A": "%41:",
+	} {
+		var got string
+		handler := httpserver.New(slog.New(slog.DiscardHandler), paramRoute(func(c *echo.Context) error {
+			got = c.Param("id")
+			return nil
+		}))
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/items/"+path, http.NoBody)
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+		if got != want {
+			t.Errorf("%s: Param() = %q, want %q", path, got, want)
+		}
+	}
+}

@@ -5,12 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
+	"time"
 
 	"github.com/s-ikezawa/go-project-template/modules/ordering/internal/domain"
 )
 
-// resumeBatch は、途中の注文を1回に読む数。
-const resumeBatch = 100
+const (
+	// resumeBatch は、途中の注文を1回に読む数。
+	resumeBatch = 100
+	// resumeTimeout は、Resume が1件にかけてよい時間。返事が来ない1件のために、ほかの注文を止めない。
+	resumeTimeout = 5 * time.Second
+)
 
 // Orders は、注文の手順を持つ。
 type Orders struct {
@@ -54,6 +60,7 @@ func (u *Orders) Place(ctx context.Context, productID string, quantity int) (dom
 	}
 
 	order = u.tryAdvance(ctx, order)
+	// 断る理由を増やすときは、理由を注文に保存し、それに合うエラーを返す。今は在庫不足だけ
 	if order.Status() == domain.OrderRejected {
 		return domain.Order{}, domain.ErrInsufficientStock
 	}
@@ -79,15 +86,18 @@ func (u *Orders) Cancel(ctx context.Context, id string) (domain.Order, error) {
 }
 
 // Resume は、途中で止まった注文の続きを進める。同時に動いても、進めている途中の注文に当たってもよい。
+//
+// 途中の注文を必ず1回ずつ試す。全体に時間の上限を付けないこと。遅い注文が多いと、後ろの注文に一度も届かなくなる。
 func (u *Orders) Resume(ctx context.Context) error {
 	after := ""
 	for {
-		ids, err := u.deps.Store.UnfinishedIDs(ctx, after, resumeBatch)
+		ids, err := u.unfinishedIDs(ctx, after)
 		if err != nil {
 			return fmt.Errorf("list unfinished orders: %w", err)
 		}
 		for _, id := range ids {
-			if err := u.resume(ctx, id); err != nil {
+			u.resume(ctx, id)
+			if err := ctx.Err(); err != nil {
 				return err
 			}
 			after = id
@@ -98,22 +108,44 @@ func (u *Orders) Resume(ctx context.Context) error {
 	}
 }
 
+func (u *Orders) unfinishedIDs(ctx context.Context, after string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, resumeTimeout)
+	defer cancel()
+	return u.deps.Store.UnfinishedIDs(ctx, after, resumeBatch)
+}
+
 // resume は、1つの注文を進める。その注文だけの失敗は記録して、ほかの注文を続ける。
-func (u *Orders) resume(ctx context.Context, id string) error {
+func (u *Orders) resume(ctx context.Context, id string) {
+	ctx, cancel := context.WithTimeout(ctx, resumeTimeout)
+	defer cancel()
+	// HTTP の要求と違い、ここの panic はだれも受け止めない。放っておくと、1件のために全体が落ち、再起動してもまた落ちる
+	defer func() {
+		if r := recover(); r != nil {
+			u.deps.Logger.ErrorContext(ctx, "order left unfinished", "order_id", id, "panic", r, "stack", string(debug.Stack()))
+		}
+	}()
 	order, err := u.Find(ctx, id)
 	if err != nil {
-		u.deps.Logger.ErrorContext(ctx, "order left unfinished", "order_id", id, "error", err)
-	} else {
-		u.tryAdvance(ctx, order)
+		u.logUnfinished(ctx, id, err)
+		return
 	}
-	return ctx.Err()
+	u.tryAdvance(ctx, order)
+}
+
+// logUnfinished は、注文が途中で止まった理由を記録する。相手が切ったときや、プログラムを止めるときの中断は、失敗ではない。
+func (u *Orders) logUnfinished(ctx context.Context, id string, err error) {
+	level := slog.LevelError
+	if errors.Is(ctx.Err(), context.Canceled) {
+		level = slog.LevelInfo
+	}
+	u.deps.Logger.Log(ctx, level, "order left unfinished", "order_id", id, "error", err)
 }
 
 // tryAdvance は、注文の続きを進める。進められなければ、理由を記録して、元の注文を返す。
 func (u *Orders) tryAdvance(ctx context.Context, order domain.Order) domain.Order {
 	next, err := u.advance(ctx, order)
 	if err != nil {
-		u.deps.Logger.ErrorContext(ctx, "order left unfinished", "order_id", order.ID(), "error", err)
+		u.logUnfinished(ctx, order.ID(), err)
 		return order
 	}
 	return next

@@ -202,6 +202,7 @@ linters:
             - math/big$
             - math/bits$
             - regexp$
+            - runtime/debug$ # 裏で動く手順が panic を受け止めたときに、場所を記録する
             - slices$
             - strconv$
             - strings$

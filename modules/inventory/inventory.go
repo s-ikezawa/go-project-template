@@ -20,7 +20,7 @@ var ErrInsufficientStock = domain.ErrInsufficientStock
 
 // Config は、モジュールの外で決めるもの。
 type Config struct {
-	// InitialStocks は、起動したときの在庫。商品の番号と数。
+	// InitialStocks は、起動したときの在庫。商品の番号と数。メモリの保存先だけに使う。DB に入れると、起動するたびに在庫が元に戻る。
 	InitialStocks map[string]int
 }
 

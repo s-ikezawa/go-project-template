@@ -9,12 +9,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/s-ikezawa/go-project-template/modules/ordering/internal/domain"
 	"github.com/s-ikezawa/go-project-template/modules/ordering/internal/usecase"
 )
 
 var (
+	errRead      = errors.New("read failed")
 	errSave      = errors.New("save failed")
 	errInventory = errors.New("inventory down")
 )
@@ -24,6 +26,8 @@ type fakeStore struct {
 	orders map[string]domain.Order
 	// failAfter は、保存に失敗するまでの回数。マイナスなら、失敗しない
 	failAfter int
+	// unreadable は、読むと失敗する注文の番号
+	unreadable string
 }
 
 func (s *fakeStore) InTx(ctx context.Context, fn func(context.Context, usecase.Tx) error) error {
@@ -35,6 +39,9 @@ func (s *fakeStore) Order(ctx context.Context, id string) (domain.Order, error) 
 }
 
 func (s *fakeStore) ReadOrder(_ context.Context, id string) (domain.Order, error) {
+	if id == s.unreadable {
+		return domain.Order{}, errRead
+	}
 	order, ok := s.orders[id]
 	if !ok {
 		return domain.Order{}, usecase.ErrNotFound
@@ -74,9 +81,16 @@ func (p fakePrices) UnitPrice(context.Context, string) (int, error) { return p.u
 type fakeInventory struct {
 	reserved map[string]int
 	err      error
+	// before は、頼まれるたびに最初に動く
+	before func(ctx context.Context, orderID string) error
 }
 
-func (i *fakeInventory) Reserve(_ context.Context, orderID, _ string, quantity int) error {
+func (i *fakeInventory) Reserve(ctx context.Context, orderID, _ string, quantity int) error {
+	if i.before != nil {
+		if err := i.before(ctx, orderID); err != nil {
+			return err
+		}
+	}
 	if i.err == nil {
 		i.reserved[orderID] = quantity
 	}
@@ -230,12 +244,7 @@ func (f *fixture) resume(t *testing.T) {
 // 1回に読む数より多くても、すべて進め、進められない注文があっても終わることを確かめる。
 func TestResumeAll(t *testing.T) {
 	f := newFixture(fakePrices{})
-	f.inventory.err = errInventory
-	for range 250 {
-		if _, err := f.orders.Place(t.Context(), "p1", 1); err != nil {
-			t.Fatal(err)
-		}
-	}
+	f.placePending(t, 250)
 	if err := f.orders.Resume(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -247,19 +256,74 @@ func TestResumeAll(t *testing.T) {
 
 func TestResumeStopsWhenCanceled(t *testing.T) {
 	f := newFixture(fakePrices{})
+	f.placePending(t, 2)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.inventory.err = nil
+	f.inventory.before = func(ctx context.Context, _ string) error {
+		cancel()
+		return ctx.Err()
+	}
+	if err := f.orders.Resume(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("Resume() error = %v, want %v", err, context.Canceled)
+	}
+	// 止めるための中断は、失敗として記録しない
+	if got := f.logs.String(); strings.Count(got, "order left unfinished") != 1 || strings.Contains(got, "level=ERROR") {
+		t.Errorf("ログ = %s", got)
+	}
+}
+
+// 1件が panic しても、返事をしなくても、読めなくても、ほかの注文は進むことを確かめる。
+func TestResumeSkipsBrokenOrder(t *testing.T) {
+	for name, broken := range map[string]func(context.Context) error{
+		"panic する": func(context.Context) error { panic("bug") },
+		"返事をしない": func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(fakePrices{})
+				f.placePending(t, 3)
+				f.inventory.before = func(ctx context.Context, id string) error {
+					if id == "o002" {
+						return broken(ctx)
+					}
+					return nil
+				}
+				f.resume(t)
+				f.wantOnlyUnfinished(t, "o002")
+			})
+		})
+	}
+	t.Run("読めない", func(t *testing.T) {
+		f := newFixture(fakePrices{})
+		f.placePending(t, 3)
+		f.store.unreadable = "o002"
+		f.resume(t)
+		f.wantOnlyUnfinished(t, "o002")
+	})
+}
+
+// placePending は、在庫に頼めず、途中で止まった注文を n 件作る。
+func (f *fixture) placePending(t *testing.T, n int) {
+	t.Helper()
 	f.inventory.err = errInventory
-	for range 2 {
+	for range n {
 		if _, err := f.orders.Place(t.Context(), "p1", 1); err != nil {
 			t.Fatal(err)
 		}
 	}
 	f.logs.Reset()
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := f.orders.Resume(ctx); !errors.Is(err, context.Canceled) {
-		t.Errorf("Resume() error = %v, want %v", err, context.Canceled)
+}
+
+func (f *fixture) wantOnlyUnfinished(t *testing.T, id string) {
+	t.Helper()
+	if ids, err := f.store.UnfinishedIDs(t.Context(), "", 10); !slices.Equal(ids, []string{id}) || err != nil {
+		t.Errorf("途中の注文 = %v, %v, want %s だけ", ids, err, id)
 	}
-	if got := strings.Count(f.logs.String(), "order left unfinished"); got != 1 {
-		t.Errorf("中断したあとも続けた: %s", &f.logs)
+	if got := f.logs.String(); strings.Count(got, "level=ERROR") != 1 || !strings.Contains(got, "order_id="+id) {
+		t.Errorf("ログ = %s", got)
 	}
 }

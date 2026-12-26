@@ -15,6 +15,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/s-ikezawa/go-project-template/modules/inventory"
+	"github.com/s-ikezawa/go-project-template/modules/ordering"
 	"github.com/s-ikezawa/go-project-template/shared/httpserver"
 )
 
@@ -62,9 +64,7 @@ func TestOrderFlow(t *testing.T) {
 		t.Error(err)
 	}
 	// 断った分と、取り消した分は、在庫を減らさない
-	rec := httptest.NewRecorder()
-	a.handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/stocks/sample", http.NoBody))
-	if got, want := strings.TrimSpace(rec.Body.String()), `{"product_id":"sample","available":0}`; got != want {
+	if got, want := get(t, a.handler, "/stocks/sample"), `{"product_id":"sample","available":0}`; got != want {
 		t.Errorf("在庫 = %s, want %s", got, want)
 	}
 }
@@ -154,12 +154,12 @@ func TestRepeat(t *testing.T) {
 		defer cancel()
 		start := time.Now()
 		var called []time.Duration
-		repeat(ctx, time.Second, func(ctx context.Context) error {
-			if _, ok := ctx.Deadline(); !ok {
-				t.Error("時間の上限がない")
-			}
+		repeat(ctx, time.Second, func(context.Context) error {
 			called = append(called, time.Since(start))
-			if len(called) == 3 {
+			switch len(called) {
+			case 1:
+				panic("bug")
+			case 3:
 				cancel()
 			}
 			return errors.New("failed")
@@ -173,4 +173,117 @@ func TestRepeat(t *testing.T) {
 			t.Errorf("記録した失敗 = %d, want 2", got)
 		}
 	})
+}
+
+// failsOnce は、最初の1回だけ、引き当てたのに失敗を返す在庫。
+type failsOnce struct {
+	ordering.Inventory
+
+	failed bool
+}
+
+func (i *failsOnce) Reserve(ctx context.Context, orderID, productID string, quantity int) error {
+	err := i.Inventory.Reserve(ctx, orderID, productID, quantity)
+	if !i.failed {
+		i.failed = true
+		return errors.New("response lost")
+	}
+	return err
+}
+
+// 途中で失敗した注文を resume が終わらせ、在庫が1回分だけ減ることを、組み立てた全体で確かめる。
+func TestResumeFinishesOrder(t *testing.T) {
+	stocks, err := inventory.New(inventory.Config{InitialStocks: map[string]int{"sample": 10}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reservations := &failsOnce{Inventory: orderingInventory{stocks: stocks}}
+	a, err := connect(stocks, reservations, "", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, order := post(t, a.handler, "/orders", `{"product_id":"sample","quantity":3}`)
+	if status != http.StatusAccepted || order.Status != "pending" {
+		t.Fatalf("注文 = %d %q, want %d pending", status, order.Status, http.StatusAccepted)
+	}
+	if err := a.resume(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, a.handler, "/orders/"+order.ID); !strings.Contains(got, `"confirmed"`) {
+		t.Errorf("続きを進めたあとの注文 = %s, want confirmed", got)
+	}
+	if got, want := get(t, a.handler, "/stocks/sample"), `{"product_id":"sample","available":7}`; got != want {
+		t.Errorf("在庫 = %s, want %s", got, want)
+	}
+}
+
+// idleListener は、だれもつないで来ない待ち受け。
+type idleListener struct {
+	net.Listener
+
+	closed chan struct{}
+}
+
+// brokenListener は、待ち受けに失敗する。
+type brokenListener struct{ net.Listener }
+
+func (brokenListener) Accept() (net.Conn, error) { return nil, net.ErrClosed }
+func (brokenListener) Close() error              { return nil }
+
+// 待ち受けに失敗したときも、resume を止めて戻ることを確かめる。
+func TestServeAppStopsResumeOnFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		a := app{handler: http.NotFoundHandler(), resume: func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+		err := serveApp(ctx, brokenListener{}, a, slog.New(slog.DiscardHandler))
+		if !errors.Is(err, net.ErrClosed) || ctx.Err() != nil {
+			t.Errorf("serveApp() error = %v, ctx = %v, want すぐに %v", err, ctx.Err(), net.ErrClosed)
+		}
+	})
+}
+
+func (l idleListener) Accept() (net.Conn, error) {
+	<-l.closed
+	return nil, net.ErrClosed
+}
+
+func (l idleListener) Close() error {
+	close(l.closed)
+	return nil
+}
+
+// resume を動かし、止めるときは、それが終わるまで待つことを確かめる。
+func TestServeAppWaitsForResume(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		started, finished := 0, 0
+		a := app{handler: http.NotFoundHandler(), resume: func(ctx context.Context) error {
+			started++
+			if started == 2 {
+				<-ctx.Done()
+				<-time.After(time.Second)
+			}
+			finished++
+			return ctx.Err()
+		}}
+		listener := idleListener{closed: make(chan struct{})}
+		if err := serveApp(ctx, listener, a, slog.New(slog.DiscardHandler)); err != nil {
+			t.Errorf("serveApp() error = %v, want nil", err)
+		}
+		if started != 2 || finished != 2 {
+			t.Errorf("resume: 動いた = %d, 終わった = %d, want 2, 2", started, finished)
+		}
+	})
+}
+
+func get(t *testing.T, handler http.Handler, path string) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody))
+	return strings.TrimSpace(rec.Body.String())
 }
