@@ -2,7 +2,7 @@
 
 AIが迷わずに書ける、Goのプロジェクトのテンプレートです。規約を文章で頼む代わりに、守られていないコードを機械が止めます。
 
-このブランチは、クリーンアーキテクチャの構成です。ほかの構成は、[`main`のREADME](https://github.com/s-ikezawa/go-project-template#構成を選ぶ)にあります。
+このブランチは、モジュラーモノリスの構成です。業務をbounded contextごとのモジュールに分け、モジュールどうしのインポートを禁止します。モジュールの中は、クリーンアーキテクチャです。ほかの構成は、[`main`のREADME](https://github.com/s-ikezawa/go-project-template#構成を選ぶ)にあります。
 
 ## 使い方
 
@@ -12,7 +12,7 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 
    ```sh
    mkdir <フォルダ名> && cd <フォルダ名>
-   curl -fsSL https://github.com/s-ikezawa/go-project-template/archive/refs/heads/arch/clean.tar.gz | tar xz --strip-components=1
+   curl -fsSL https://github.com/s-ikezawa/go-project-template/archive/refs/heads/arch/modular-monolith.tar.gz | tar xz --strip-components=1
    git init -b main
    ```
 
@@ -32,15 +32,51 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 
 ## フォルダの構成
 
+```
+cmd/app/                起動と、モジュールどうしの接続
+modules/
+  ordering/             注文のモジュール
+    ordering.go         入り口。外から使えるのは、このパッケージだけ
+    internal/           中身。ほかのモジュールからも、cmdからも見えない
+      domain/
+      usecase/
+      adapter/{controller,repository,gateway}/<名前>/
+      gen/
+  inventory/            在庫のモジュール。中の形は同じ
+shared/
+  httpserver/           業務を知らない共通の部品
+```
+
 | フォルダ | 置くもの | インポートできるもの |
 | --- | --- | --- |
-| `cmd/` | 起動と部品の組み立て | すべて |
-| `internal/domain/` | 業務の決まり | 標準ライブラリの一部 |
-| `internal/usecase/` | 業務の手順。必要な保存先などを、インターフェースで決める | `domain`、標準ライブラリの一部 |
-| `internal/adapter/controller/<名前>/` | 外から呼ばれる入り口。REST、gRPC、メッセージの受信など | `usecase`、`domain`、`internal/gen`、標準ライブラリ、外部のライブラリ |
-| `internal/adapter/repository/<名前>/` | 自分たちのデータの置き場所。DB、キャッシュ、自分たちのファイルを置くS3など | 同上 |
-| `internal/adapter/gateway/<名前>/` | ほかのサービスを呼ぶ処理。価格や決済のAPI、メールやメッセージの送信など | 同上 |
-| `internal/gen/` | 道具が生成したコード | 標準ライブラリ、外部のライブラリ |
+| `cmd/` | 起動と、モジュールどうしの接続 | モジュールの入り口、`shared` |
+| `modules/<名前>/` | 入り口。部品の組み立てだけを書く | 自分の`internal`、`shared`、標準ライブラリ、外部のライブラリ |
+| `modules/<名前>/internal/domain/` | 業務の決まり | 標準ライブラリの一部 |
+| `modules/<名前>/internal/usecase/` | 業務の手順。必要な保存先などを、インターフェースで決める | `domain`、標準ライブラリの一部 |
+| `modules/<名前>/internal/adapter/controller/<名前>/` | 外から呼ばれる入り口。REST、gRPC、メッセージの受信など | `usecase`、`domain`、`gen`、`shared/httpserver`、標準ライブラリ、外部のライブラリ |
+| `modules/<名前>/internal/adapter/repository/<名前>/` | 自分たちのデータの置き場所。DB、キャッシュ、自分たちのファイルを置くS3など | `usecase`、`domain`、`gen`、標準ライブラリ、外部のライブラリ |
+| `modules/<名前>/internal/adapter/gateway/<名前>/` | ほかのサービスを呼ぶ処理。価格や決済のAPI、メールやメッセージの送信など | 同上 |
+| `modules/<名前>/internal/gen/` | 道具が生成したコード | 標準ライブラリ、外部のライブラリ |
+| `shared/<名前>/` | 業務を知らない共通の部品 | 標準ライブラリ、外部のライブラリ |
+
+### モジュールの分け方
+
+モジュールは、bounded contextごとに1つ作ります。モジュールどうしのインポートは、2段で止まります。
+
+| インポートするもの | 止めるもの |
+| --- | --- |
+| ほかのモジュールの`internal`の中 | Goのコンパイラー |
+| ほかのモジュールの入り口 | `mise run lint` |
+
+ほかのモジュールの機能が要るときは、使う側のモジュールが、必要な機能をインターフェースで決めます。`cmd/app`が、相手のモジュールの機能をそれに合わせて渡します。型とエラーも`cmd/app`で変えます。
+
+金額や商品番号などの業務の型も、モジュールの間で共有しません。それぞれのモジュールが、自分の型を持ちます。`shared`には、許したフォルダのほかは作れません。
+
+テーブルもモジュールごとに分け、ほかのモジュールのテーブルは読みません。SQLの中身は、lintでは止められません。DBのスキーマと接続ユーザーをモジュールごとに分け、ほかのスキーマの権限を付けないと、DBが止めます。
+
+モジュールを足すときは、`.go-arch-lint.yml`の`components`と`deps`に、入り口を`ordering`と同じ形で書き足します。中身の`domain`や`usecase`は、書き足さなくても規則が効きます。
+
+### adapterの置き場所
 
 `adapter`の置き場所は、上から順に当てはめて選びます。
 
@@ -59,16 +95,16 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 | SESでメールを送る、SNSやSQSにメッセージを送る | `gateway/ses`、`gateway/sns`、`gateway/sqs` |
 | 認証情報やリージョンを読み込む、起動時にSecrets Managerから設定を読む | `cmd/app` |
 
-`gateway/aws`のように、1つにまとめません。`aws.Config`は`cmd`で1回だけ作り、各`adapter`に渡します。SDKのエラーは、`adapter`の中で`usecase.ErrNotFound`などに変えます。
+`gateway/aws`のように、1つにまとめません。`aws.Config`は`cmd`で1回だけ作り、モジュールの`Config`で各`adapter`に渡します。SDKのエラーは、`adapter`の中で`usecase.ErrNotFound`などに変えます。
 
 クリーンアーキテクチャの図との対応は、次のとおりです。
 
 | このテンプレート | 図での呼び名 |
 | --- | --- |
-| `internal/domain` | Entities |
-| `internal/usecase` | Use Cases |
-| `internal/adapter/controller` | ControllersとPresenters。Goでは`handler`と呼ぶことが多い |
-| `internal/adapter/repository`、`internal/adapter/gateway` | Gateways。図では分けていない |
+| `domain` | Entities |
+| `usecase` | Use Cases |
+| `adapter/controller` | ControllersとPresenters。Goでは`handler`と呼ぶことが多い |
+| `adapter/repository`、`adapter/gateway` | Gateways。図では分けていない |
 
 ### 見本
 
@@ -93,9 +129,9 @@ mise exec -- go run ./cmd/app -price-url http://localhost:8081
 ### 保存先をDBに替えるとき
 
 - `usecase.Store`の約束は、コメントに書いてあります。特に、同時に動いても在庫を超えて売らないようにします。PostgreSQLの初期設定で`SELECT`と`UPDATE`を並べるだけでは守れません。在庫だけでなく、注文の行もロックします。
-- 保存先のテストから`storetest.Run`を呼びます。業務ごとに分けるときも、フォルダ名は`internal/usecase/<業務>/storetest`のように`storetest`にします。ほかの名前だと、lintが落ちます。`memory`と同じ確認が、本物のDBに対して動きます。DBが要るので、`//go:build integration`を付けます。
+- 保存先のテストから`storetest.Run`を呼びます。業務ごとに分けるときも、フォルダ名は`usecase/<業務>/storetest`のように`storetest`にします。ほかの名前だと、lintが落ちます。`memory`と同じ確認が、本物のDBに対して動きます。DBが要るので、`//go:build integration`を付けます。
 - 保存した値は、`domain.ReconstructOrder`で注文に組み立て直します。`repository`とテスト以外で使うと、lintが落ちます。名前で見分けるので、組み立て直す関数の名前は`Reconstruct`で始めます。`domain.PlaceOrder`は、新しい注文を作るときだけ使います。
-- 接続は`cmd/app`の`run`で開き、`serve`から戻ったあとで閉じます。`newHandler`は保存先を引数で受け取るので、`cmd/app`のテストは`memory`のまま動きます。
+- 接続は`cmd/app`の`run`で開き、`serve`から戻ったあとで閉じます。モジュールには、`ordering.Config`に項目を足して渡します。渡さなければ`memory`を使うようにすると、`cmd/app`のテストはDBなしで動きます。
 - 読むだけの処理は、`InTx`を使いません。行をロックして、書き込みと待ち合います。`usecase`に、読み取り用の小さなインターフェースを別に作ります。
 - `SERIALIZABLE`でやり直すなら、回数は10回ほどにします。`storetest`は同時に30個動かすので、少ないと落ちます。
 - PostgreSQLは、NULや正しくないUTF-8を含む文字列をエラーにします。URLで受けた番号は、使える文字かどうかを先に確かめます。
@@ -105,7 +141,7 @@ mise exec -- go run ./cmd/app -price-url http://localhost:8081
 
 ポートは、次のように扱います。
 
-- **output port**: 保存先やほかのサービスなど、`usecase`から外を呼ぶときのインターフェースです。`internal/usecase`に置き、`adapter`で実装します。見本では`usecase.Store`と`usecase.Tx`と`usecase.Prices`です。
+- **output port**: 保存先やほかのサービスなど、`usecase`から外を呼ぶときのインターフェースです。`usecase`に置き、`adapter`で実装します。見本では`usecase.Store`と`usecase.Tx`と`usecase.Prices`です。
 - **input port**: インターフェースは作りません。`restapi`は`usecase.Orders`を直接呼びます。外から内へのインポートなので、規則は守られます。実装が1つだけのインターフェースは、直す場所を増やすだけです。差し替えが必要になったら、使う側の`adapter`に作ります。
 - **Presenterへの出力**: `usecase`は結果を戻り値で返し、`restapi`がJSONに変えます。
 
@@ -113,27 +149,27 @@ mise exec -- go run ./cmd/app -price-url http://localhost:8081
 
 ほかの場所にGoのファイルを置いたときと、表にないものをインポートしたときは、`mise run lint`が落ちます。`adapter`どうしもインポートできません。また、`repository`では`net/http`とEchoを、`gateway`では`database/sql`とEchoを、`controller`では`database/sql`を使えません。
 
-`adapter`を足すときは、`.go-arch-lint.yml`の`components`と`deps`に、`memory`と同じ形で1つずつ書き足します。
+`adapter`を足すときは、`.go-arch-lint.yml`の`components`と`deps`に、`memory`と同じ形で1つずつ書き足します。使うモジュールの入り口の`deps`にも、名前を足します。
 
-`domain`と`usecase`では、テストでも外部のライブラリを使えません。テストの偽物は、`internal/usecase/order_test.go`の`fakeStore`のように、手で小さく書きます。テスト用の部品は、`storetest`のほかは`_test.go`に置きます。モックを生成して置く場所は、用意していません。
+`domain`と`usecase`では、テストでも外部のライブラリを使えません。テストの偽物は、`modules/ordering/internal/usecase/order_test.go`の`fakeStore`のように、手で小さく書きます。テスト用の部品は、`storetest`のほかは`_test.go`に置きます。モックを生成して置く場所は、用意していません。
 
 規則を緩めると、`testdata/arch`のわざと破ったコードが通るようになり、`mise run lint`が落ちます。正しいコードの例（`ok*.go`）が止まるようになったときも、落ちます。
 
 ### 共通の設定の置き場所
 
-HTTPのフレームワークは[Echo](https://echo.labstack.com/) v5です。知っているのは`controller/restapi`だけで、`cmd`には`http.Handler`として渡します。
+HTTPのフレームワークは[Echo](https://echo.labstack.com/) v5です。知っているのは、`shared/httpserver`、モジュールの入り口、`controller/restapi`だけで、`cmd`には`http.Handler`として渡します。
 
 | もの | 置き場所 |
 | --- | --- |
 | slogの出力形式やレベル、環境変数やフラグの読み込み、サーバーの起動と停止 | `cmd/app`。環境変数をほかで読むと、lintが落ちる。loggerは引数で渡す。`slog.Info`のように直接呼ぶと、lintが落ちる |
-| 全体のミドルウェア（リクエストID、アクセスログ、panicからの復帰、本文の大きさの上限） | `restapi/middleware.go` |
-| ルートのまとめ | `restapi/router.go` |
-| 機能ごとのルートと処理 | `restapi/orders.go`のように、機能ごとに1ファイル。`register`でルートを登録し、`router.go`で呼ぶ |
-| エラーをHTTPの状態に変える処理 | `restapi/errors.go`。各処理は`return err`だけでよい。記録はアクセスログが行う |
-| 認証 | トークンの取り出しは`restapi`のミドルウェア、確認の方法は`usecase`のインターフェースと`gateway` |
+| 全体のミドルウェア（リクエストID、アクセスログ、panicからの復帰、本文の大きさの上限） | `shared/httpserver/middleware.go` |
+| モジュールのまとめ | `cmd/app`の`newHandler`。`httpserver.New`にモジュールを渡す |
+| 機能ごとのルートと処理 | `restapi/orders.go`のように、機能ごとに1ファイル。`register`でルートを登録し、`RegisterRoutes`で呼ぶ |
+| 業務のエラーをHTTPの状態に変える処理 | モジュールの`restapi/errors.go`。`httpserver.MapErrors`で`Group`に付ける。各処理は`return err`だけでよい。記録はアクセスログが行う |
+| 認証 | トークンの取り出しは`shared/httpserver`のミドルウェア。確認の方法は、認証のモジュールか外部のサービスを、`cmd/app`でつなぐ |
 | 「この人が取り消してよいか」などの権限 | `usecase`か`domain` |
 
-Echoをやめるときに書き直すコードは、`restapi`だけです。`.golangci.yml`の`github.com/labstack/echo`（3か所）と、`testdata/arch/std`の`bad_echo.go`（3つ）も、新しいフレームワークの名前に替えます。替えないと、`cmd`や`gateway`で使っても止まりません。
+Echoをやめるときに書き直すコードは、`shared/httpserver`と、各モジュールの入り口と`restapi`です。`.golangci.yml`の`github.com/labstack/echo`（3か所）と、`testdata/arch/std`の`bad_echo.go`（3つ）も、新しいフレームワークの名前に替えます。替えないと、`cmd`や`gateway`で使っても止まりません。
 
 ## 検査が動くところ
 
@@ -160,7 +196,7 @@ CIは入っていません。このテンプレートから作ったプロジェ
 
 時間のかかるテストや、外部のサービスが要るテストには、ファイルの先頭に`//go:build integration`を付けます。lintの対象にはなりますが、上のコマンドでは動きません。動かすときは`mise exec -- go test -tags integration ./...`を使います。`e2e`や`ignore`などのほかのタグは、検査されなくなるので使えません。タグを増やすときは、`.golangci.yml`の`build-tags`と`scripts/check-forbidden.sh`の`tags`の両方に足してください。
 
-sqlcやtemplなどの道具が生成したコードは、`internal/gen`の下に置きます。ここだけは検査も整形もしません。手で書いたコードを置くと、`mise run lint`が落ちます。
+sqlcやtemplなどの道具が生成したコードは、`modules/<名前>/internal/gen`の下に置きます。ここだけは検査も整形もしません。手で書いたコードを置くと、`mise run lint`が落ちます。
 
 ## 検査に落ちたら
 
