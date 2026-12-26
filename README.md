@@ -10,6 +10,7 @@ AIが迷わずに書ける、Goのプロジェクトのテンプレートです�
 | --- | --- |
 | `main` | 構成を決めない。どのブランチにも共通する検査だけ |
 | [`arch/clean`](https://github.com/s-ikezawa/go-project-template/tree/arch/clean) | クリーンアーキテクチャ。REST APIの見本付き |
+| [`arch/modular-monolith`](https://github.com/s-ikezawa/go-project-template/tree/arch/modular-monolith) | モジュラーモノリス。bounded contextごとのモジュールに分け、モジュールどうしのインポートを禁止する。中はクリーンアーキテクチャ。注文と在庫をつなぐ見本付き |
 
 `main`以外から始めるときは、そのブランチのREADMEの「使い方」に従ってください。GitHubの「Use this template」は、ふつうは`main`だけを写します。
 
