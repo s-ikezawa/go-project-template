@@ -2,7 +2,20 @@
 
 AIが迷わずに書ける、Goのプロジェクトのテンプレートです。規約を文章で頼む代わりに、守られていないコードを機械が止めます。
 
+## 構成を選ぶ
+
+フォルダの構成ごとに、ブランチを分けています。どれも、`main`の検査の上に、構成を守らせる規則と、小さな見本を足したものです。
+
+| ブランチ | 構成 |
+| --- | --- |
+| `main` | 構成を決めない。どのブランチにも共通する検査だけ |
+| [`arch/clean`](https://github.com/s-ikezawa/go-project-template/tree/arch/clean) | クリーンアーキテクチャ。REST APIの見本付き |
+
+`main`以外から始めるときは、そのブランチのREADMEの「使い方」に従ってください。GitHubの「Use this template」は、ふつうは`main`だけを写します。
+
 ## 使い方
+
+`main`から始めるときの手順です。
 
 [mise](https://mise.jdx.dev/)が必要です。Goやgolangci-lintなどの道具は、miseが決まった版を入れます。テストの`-race`には、Cコンパイラーも要ります（macOSならXcode Command Line Tools）。
 
