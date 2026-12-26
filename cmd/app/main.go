@@ -71,7 +71,9 @@ func run(ctx context.Context, addr, priceURL string, logger *slog.Logger) error 
 func serveApp(ctx context.Context, listener net.Listener, a app, logger *slog.Logger) error {
 	resumeCtx, stopResume := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	wg.Go(func() { repeat(resumeCtx, resumeInterval, a.resume, logger) })
+	for _, resume := range a.resumes {
+		wg.Go(func() { repeat(resumeCtx, resumeInterval, resume, logger) })
+	}
 	defer wg.Wait()
 	defer stopResume()
 	return serve(ctx, listener, newServer(a.handler, logger))
@@ -107,8 +109,8 @@ func safely(ctx context.Context, f func(ctx context.Context) error) (err error) 
 // app は、組み立てたプログラム。
 type app struct {
 	handler http.Handler
-	// resume は、途中で止まった処理の続きを進める
-	resume func(ctx context.Context) error
+	// resumes は、途中で止まった処理の続きを進める。モジュールごとに分ける。1つにまとめると、詰まったモジュールがほかを待たせる
+	resumes []func(ctx context.Context) error
 }
 
 // newApp は、モジュールを組み立てて、つなぐ。
@@ -128,7 +130,7 @@ func connect(
 	if err != nil {
 		return app{}, fmt.Errorf("ordering: %w", err)
 	}
-	return app{handler: httpserver.New(logger, orders, stocks), resume: orders.Resume}, nil
+	return app{handler: httpserver.New(logger, orders, stocks), resumes: []func(context.Context) error{orders.Resume}}, nil
 }
 
 // serve は、ctx が終わるまで要求を受け、受けている分を終わらせてから戻る。

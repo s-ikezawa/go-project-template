@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // 注文の決まりに反したときのエラー。
@@ -62,6 +65,10 @@ func OrderStatuses() []OrderStatus {
 // 引き当てに失敗し続け、注文が途中のまま残る。
 const maxQuantity = 10_000
 
+// maxProductIDBytes は、商品の番号の長さの上限。長すぎる番号や NULL を含む番号を、保存先や価格サービスまで届けない。
+// 届けると、相手の入力の間違いが、こちらの失敗として記録される。
+const maxProductIDBytes = 100
+
 // Item は、注文する商品と数を表す。
 type Item struct {
 	productID string
@@ -72,6 +79,12 @@ type Item struct {
 func NewItem(productID string, quantity int) (Item, error) {
 	if productID == "" {
 		return Item{}, invalidOrder("product id is required")
+	}
+	if len(productID) > maxProductIDBytes {
+		return Item{}, invalidOrder("product id must be at most %d bytes", maxProductIDBytes)
+	}
+	if !utf8.ValidString(productID) || strings.ContainsFunc(productID, unicode.IsControl) {
+		return Item{}, invalidOrder("product id must not contain control characters")
 	}
 	if quantity <= 0 {
 		return Item{}, invalidOrder("quantity must be positive, got %d", quantity)

@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/s-ikezawa/go-project-template/modules/ordering/internal/domain"
@@ -31,12 +32,17 @@ func TestNewItem(t *testing.T) {
 		quantity  int
 		want      error
 	}{
-		"正しい":    {productID: "p1", quantity: 1},
-		"商品がない":  {quantity: 1, want: domain.ErrInvalidOrder},
-		"数が0":    {productID: "p1", want: domain.ErrInvalidOrder},
-		"数がマイナス": {productID: "p1", quantity: -1, want: domain.ErrInvalidOrder},
-		"数が上限":   {productID: "p1", quantity: 10_000},
-		"数が多すぎる": {productID: "p1", quantity: 10_001, want: domain.ErrInvalidOrder},
+		"正しい":      {productID: "p1", quantity: 1},
+		"商品がない":    {quantity: 1, want: domain.ErrInvalidOrder},
+		"番号が上限":    {productID: strings.Repeat("x", 100), quantity: 1},
+		"番号が長すぎる":  {productID: strings.Repeat("x", 101), quantity: 1, want: domain.ErrInvalidOrder},
+		"番号に改行":    {productID: "p\n1", quantity: 1, want: domain.ErrInvalidOrder},
+		"番号が壊れている": {productID: "p\xff", quantity: 1, want: domain.ErrInvalidOrder},
+		"番号が日本語":   {productID: "靴:1", quantity: 1},
+		"数が0":      {productID: "p1", want: domain.ErrInvalidOrder},
+		"数がマイナス":   {productID: "p1", quantity: -1, want: domain.ErrInvalidOrder},
+		"数が上限":     {productID: "p1", quantity: 10_000},
+		"数が多すぎる":   {productID: "p1", quantity: 10_001, want: domain.ErrInvalidOrder},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

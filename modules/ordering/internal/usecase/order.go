@@ -153,8 +153,8 @@ func (u *Orders) guard(ctx context.Context, id string, f func() error) {
 		return
 	}
 	level := slog.LevelError
-	// 相手が切ったときや、プログラムを止めるときの中断は、失敗ではない
-	if errors.Is(ctx.Err(), context.Canceled) {
+	// 相手が切ったときや、プログラムを止めるときの中断は、失敗ではない。ctx.Err() では見分けない。別の失敗まで見逃す
+	if errors.Is(err, context.Canceled) {
 		level = slog.LevelInfo
 	}
 	u.deps.Logger.Log(ctx, level, "order left unfinished", "order_id", id, "error", err)

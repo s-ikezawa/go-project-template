@@ -141,16 +141,28 @@ func TestRequestHasDeadline(t *testing.T) {
 	}
 }
 
+// routes は、道を登録するモジュール。
+type routes func(e *echo.Echo)
+
+func (r routes) RegisterRoutes(e *echo.Echo) { r(e) }
+
 // 同じ道を2つのモジュールが登録したら、起動できないことを確かめる。
 func TestOverlappingRoutesPanic(t *testing.T) {
+	get := func(path string) routes { return func(e *echo.Echo) { e.GET(path, bind) } }
 	for name, tt := range map[string]struct {
-		paths []string
-		want  bool
+		first, second routes
+		want          bool
 	}{
-		"同じ道":       {paths: []string{"/items/:id", "/items/:id"}, want: true},
-		"名前だけ違う":    {paths: []string{"/items/:id/x", "/items/:item_id/x"}, want: true},
-		"決まった名前と番号": {paths: []string{"/items/:id", "/items/latest"}},
-		"続きが違う":     {paths: []string{"/items/:id", "/items/:item_id/x"}},
+		"同じ道":         {first: get("/items/:id"), second: get("/items/:id"), want: true},
+		"名前だけ違う":      {first: get("/items/:id/x"), second: get("/items/:item_id/x"), want: true},
+		"星のあとの名前が違う":  {first: get("/files/*"), second: get("/files/*path"), want: true},
+		"先頭の斜線がない":    {first: get("items"), second: get("/items"), want: true},
+		"先がすべてのメソッド":  {first: func(e *echo.Echo) { e.Any("/items", bind) }, second: get("/items"), want: true},
+		"あとがすべてのメソッド": {first: get("/items"), second: func(e *echo.Echo) { e.Any("/items", bind) }, want: true},
+		"メソッドが違う":     {first: get("/items"), second: func(e *echo.Echo) { e.POST("/items", bind) }},
+		"決まった名前と番号":   {first: get("/items/:id"), second: get("/items/latest")},
+		"続きが違う":       {first: get("/items/:id"), second: get("/items/:item_id/x")},
+		"文字としてのコロン":   {first: get(`/items\:batch`), second: get(`/items\:search`)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
@@ -158,14 +170,10 @@ func TestOverlappingRoutesPanic(t *testing.T) {
 					t.Errorf("panic した = %v, want %v", got, tt.want)
 				}
 			}()
-			httpserver.New(slog.New(slog.DiscardHandler), pathRoute(tt.paths[0]), pathRoute(tt.paths[1]))
+			httpserver.New(slog.New(slog.DiscardHandler), tt.first, tt.second)
 		})
 	}
 }
-
-type pathRoute string
-
-func (r pathRoute) RegisterRoutes(e *echo.Echo) { e.GET(string(r), bind) }
 
 type paramRoute func(c *echo.Context) error
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/labstack/echo/v5"
@@ -37,20 +38,23 @@ func New(logger *slog.Logger, modules ...Routes) http.Handler {
 	return e
 }
 
-// rejectOverlaps は、重なる道があれば panic する。Echo は、:id と :order_id のように名前だけ違う道の重なりを見つけない。
+// rejectOverlaps は、重なる道があれば panic する。Echo が見つけるのは、書き方までまったく同じ道だけ。
 func rejectOverlaps(routes echo.Routes) {
-	seen := map[string]string{}
+	param := regexp.MustCompile(`([^\\]):[^/]*`)
+	seen := map[string][]echo.RouteInfo{}
 	for _, r := range routes {
-		segments := strings.Split(r.Path, "/")
-		for i, segment := range segments {
-			if name, _, ok := strings.Cut(segment, ":"); ok {
-				segments[i] = name + ":"
+		// 引数の名前の違い、* のあとの名前、先頭の / の有無をそろえる。\: は、文字としてのコロン
+		path := "/" + strings.TrimPrefix(r.Path, "/")
+		if before, _, ok := strings.Cut(path, "*"); ok {
+			path = before + "*"
+		}
+		path = param.ReplaceAllString(path, "$1:")
+		for _, other := range seen[path] {
+			// Any は、すべてのメソッドと重なる
+			if r.Method == other.Method || r.Method == echo.RouteAny || other.Method == echo.RouteAny {
+				panic(fmt.Sprintf("httpserver: %s %s は、すでにある %s %s と重なっています", r.Method, r.Path, other.Method, other.Path))
 			}
 		}
-		key := r.Method + " " + strings.Join(segments, "/")
-		if other, ok := seen[key]; ok {
-			panic(fmt.Sprintf("httpserver: %s %s は、すでにある %s と重なっています", r.Method, r.Path, other))
-		}
-		seen[key] = r.Path
+		seen[path] = append(seen[path], r)
 	}
 }

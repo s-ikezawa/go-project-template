@@ -60,7 +60,7 @@ func TestOrderFlow(t *testing.T) {
 	if status, _ := post(t, a.handler, "/orders", all); status != http.StatusCreated {
 		t.Errorf("取り消したあとの注文: status = %d, want %d", status, http.StatusCreated)
 	}
-	if err := a.resume(t.Context()); err != nil {
+	if err := a.resumes[0](t.Context()); err != nil {
 		t.Error(err)
 	}
 	// 断った分と、取り消した分は、在庫を減らさない
@@ -206,7 +206,7 @@ func TestResumeFinishesOrder(t *testing.T) {
 	if status != http.StatusAccepted || order.Status != "pending" {
 		t.Fatalf("注文 = %d %q, want %d pending", status, order.Status, http.StatusAccepted)
 	}
-	if err := a.resume(t.Context()); err != nil {
+	if err := a.resumes[0](t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got := get(t, a.handler, "/orders/"+order.ID); !strings.Contains(got, `"confirmed"`) {
@@ -235,10 +235,10 @@ func TestServeAppStopsResumeOnFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		a := app{handler: http.NotFoundHandler(), resume: func(ctx context.Context) error {
+		a := app{handler: http.NotFoundHandler(), resumes: []func(context.Context) error{func(ctx context.Context) error {
 			<-ctx.Done()
 			return ctx.Err()
-		}}
+		}}}
 		err := serveApp(ctx, brokenListener{}, a, slog.New(slog.DiscardHandler))
 		if !errors.Is(err, net.ErrClosed) || ctx.Err() != nil {
 			t.Errorf("serveApp() error = %v, ctx = %v, want すぐに %v", err, ctx.Err(), net.ErrClosed)
@@ -262,7 +262,12 @@ func TestServeAppWaitsForResume(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 		started, finished := 0, 0
-		a := app{handler: http.NotFoundHandler(), resume: func(ctx context.Context) error {
+		stuck := func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		// 詰まった処理があっても、ほかの処理は動く
+		a := app{handler: http.NotFoundHandler(), resumes: []func(context.Context) error{stuck, func(ctx context.Context) error {
 			started++
 			if started == 2 {
 				<-ctx.Done()
@@ -270,7 +275,7 @@ func TestServeAppWaitsForResume(t *testing.T) {
 			}
 			finished++
 			return ctx.Err()
-		}}
+		}}}
 		listener := idleListener{closed: make(chan struct{})}
 		if err := serveApp(ctx, listener, a, slog.New(slog.DiscardHandler)); err != nil {
 			t.Errorf("serveApp() error = %v, want nil", err)

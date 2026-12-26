@@ -25,6 +25,7 @@ func Run(t *testing.T, newStore func(t *testing.T, stock domain.Stock) usecase.S
 	t.Helper()
 	tests := map[string]func(*testing.T, usecase.Store){
 		"保存したものを読める":            savesAndLoads,
+		"扱っていない商品も断れる":          savesUnknownProduct,
 		"ないものは ErrNotFound":     returnsNotFound,
 		"同じ番号は足せない":             rejectsDuplicate,
 		"失敗したら何も保存しない":          discardsOnError,
@@ -51,6 +52,22 @@ func savesAndLoads(t *testing.T, store usecase.Store) {
 	refused := newReservation(t, "r2", 4).Refuse()
 	inTx(t, store, add(refused, newStock(t, productID, 6)))
 	want(t, store, refused, 6)
+}
+
+// savesUnknownProduct は、在庫の表への外部キーを付けた実装を見つける。扱っていない商品も、断ったことを保存する。
+func savesUnknownProduct(t *testing.T, store usecase.Store) {
+	stocks := usecase.NewStocks(store)
+	for range 2 {
+		if err := stocks.Reserve(t.Context(), "r1", "unknown", 1); !errors.Is(err, domain.ErrInsufficientStock) {
+			t.Errorf("Reserve() error = %v, want %v", err, domain.ErrInsufficientStock)
+		}
+	}
+	inTx(t, store, func(ctx context.Context, tx usecase.Tx) error {
+		if got, err := tx.Reservation(ctx, "r1"); got.ProductID() != "unknown" || err != nil {
+			t.Errorf("Reservation() = %+v, %v, want unknown", got, err)
+		}
+		return nil
+	})
 }
 
 func returnsNotFound(t *testing.T, store usecase.Store) {

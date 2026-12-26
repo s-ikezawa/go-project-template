@@ -380,3 +380,18 @@ func TestResumeGivesUpListing(t *testing.T) {
 		}
 	})
 }
+
+// 相手が切ったあとでも、別の理由の失敗は ERROR で記録することを確かめる。
+func TestFailureAfterCancelIsLoggedAsError(t *testing.T) {
+	f := newFixture(fakePrices{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.inventory.before = func(context.Context, string) error {
+		cancel()
+		return errInventory
+	}
+	if _, err := f.orders.Place(ctx, "p1", 1); err != nil {
+		t.Fatal(err)
+	}
+	f.wantOnlyUnfinished(t, "o001")
+}
