@@ -8,7 +8,8 @@
 #   bad_call_*.go は、インポートではなく呼び出しの違反。落ちる行の末尾に「// want 出るはずの文」と書く
 #   ok*.go は、止まってはいけないコード。1件でも指摘が出たら失敗する
 # そのほかの bad*.go には、違反するインポートを1つだけ書く。MODULE は、go.mod のモジュール名に置き換わる。
-# adapter をインポートする違反は、今ある adapter から作るので、adapter を足しても書き足さなくてよい
+# adapter とモジュールをインポートする違反は、今あるものから作るので、足しても書き足さなくてよい。
+# モジュールの中身の規則は、どのモジュールにも同じものが効くので、sample という架空のモジュールで確かめる
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -38,29 +39,46 @@ while IFS= read -r file; do
 done < <(find "$tmp/std" -name '*.go')
 
 # フォルダがないと、その component もないと見なされ、規則を緩めてもインポートが止まってしまう
-mkdir -p "$tmp/layers/cmd/app" "$tmp/layers/internal/gen/db"
+inside=modules/sample/internal
+mkdir -p "$tmp/layers/cmd/app" "$tmp/layers/$inside/gen/db"
 
-# 使い方: violate フォルダ ファイル名 インポートするフォルダ
+# 使い方: violate フォルダ インポートするフォルダ
 violate() {
-	mkdir -p "$tmp/layers/$1"
-	printf 'package bad\n\nimport _ "MODULE/%s"\n' "$3" >"$tmp/layers/$1/$2"
+	local name
+	name=$(tr / _ <<<"$2")
+	mkdir -p "$tmp/layers/$1" "$tmp/layers/$2"
+	printf 'package bad\n\nimport _ "MODULE/%s"\n' "$2" | tee "$tmp/layers/$1/bad_$name.go" >"$tmp/layers/$1/bad_${name}_test.go"
 }
 
 adapters=()
-for dir in internal/adapter/*/*/; do
-	if [[ -d "$dir" && "$dir" != */testdata/* ]]; then adapters+=("${dir%/}"); fi
+while IFS= read -r dir; do
+	if [[ -n "$dir" ]]; then adapters+=("$inside/adapter/$dir"); fi
+done < <(for dir in modules/*/internal/adapter/*/*/; do
+	if [[ -d "$dir" ]]; then echo "${dir#modules/*/internal/adapter/}"; fi
+done | sed 's|/$||' | sort -u)
+modules=()
+for dir in modules/*/; do
+	if [[ -d "$dir" ]]; then modules+=("${dir%/}"); fi
 done
-for from in ${adapters[@]+"${adapters[@]}"}; do violate "$from" bad_cmd.go cmd/app; done
+shared=()
+for dir in shared/*/; do
+	if [[ -d "$dir" ]]; then shared+=("${dir%/}"); fi
+done
+
+for from in ${adapters[@]+"${adapters[@]}"} ${shared[@]+"${shared[@]}"} ${modules[@]+"${modules[@]}"}; do violate "$from" cmd/app; done
 for to in ${adapters[@]+"${adapters[@]}"}; do
-	name=$(tr / _ <<<"${to#internal/adapter/}")
-	mkdir -p "$tmp/layers/$to"
-	violate internal/gen/bad "bad_$name.go" "$to"
-	for from in internal/domain internal/usecase "${adapters[@]}"; do
-		if [[ "$from" != "$to" ]]; then
-			violate "$from" "bad_$name.go" "$to"
-			violate "$from" "bad_${name}_test.go" "$to"
-		fi
+	for from in "$inside/domain" "$inside/usecase" "$inside/gen/bad" "${adapters[@]}"; do
+		if [[ "$from" != "$to" ]]; then violate "$from" "$to"; fi
 	done
+done
+# ほかのモジュールの入り口は、どこからもインポートできない
+for to in ${modules[@]+"${modules[@]}"}; do
+	for from in "$inside/domain" "$inside/usecase" "$inside/gen/bad" ${adapters[@]+"${adapters[@]}"} ${shared[@]+"${shared[@]}"} "${modules[@]}"; do
+		if [[ "$from" != "$to" ]]; then violate "$from" "$to"; fi
+	done
+done
+for to in ${shared[@]+"${shared[@]}"}; do
+	for from in "$inside/domain" "$inside/usecase" "$inside/gen/bad"; do violate "$from" "$to"; done
 done
 
 find "$tmp" -name '*.go' -exec env MODULE="$module" perl -pi -e 's/\bMODULE\b/$ENV{MODULE}/' {} +

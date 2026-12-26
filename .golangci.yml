@@ -102,9 +102,9 @@ linters:
   exclusions:
     # 生成コードも検査する。初期設定では、先頭に「Code generated ... DO NOT EDIT.」と書くだけで検査を逃れられる。
     # この設定を見ずに飛ばす linter もあるので、check-forbidden.sh でも目印を禁止している。
-    # 本物の生成コードは internal/gen に置く。ここと formatters と scripts/go-files.sh で除いている
+    # 本物の生成コードは modules/<名前>/internal/gen に置く。ここと formatters と scripts/go-files.sh で除いている
     generated: disable
-    paths: [^internal/gen/]
+    paths: ['^modules/[^/]+/internal/gen/']
     rules:
       # 表を使うテストは、例を並べるだけで長くなる。行数だけを外し、文の数と複雑さは見る
       - path: _test\.go$
@@ -115,20 +115,20 @@ linters:
         linters: [dupl]
       # echo.MiddlewareFunc のように、関数を返す関数の中で要求の ctx を使うと、組み立てているだけの行が落ちる。
       # 指摘のとおりに起動時の ctx を渡すと、かえって間違いになる。$1 のような無名関数を通る指摘だけを外す
-      - path: (^cmd/|^internal/adapter/controller/)
+      - path: (^cmd/|^shared/|^modules/[^/]+/([^/]+\.go$|internal/adapter/controller/))
         linters: [contextcheck]
         text: '->\S*\$\d'
       # どの層にも、決まった形のコードが並ぶ。controller の「本文を読む、usecase を呼ぶ、JSON を返す」、usecase の
       # 「読む、変える、保存する」、repository の「項目を写して保存する」、domain の「番号と名前だけの型」など。
       # 関係のないものどうしでも落ち、関数に分けても落ち続ける。業務の決まりの複製は、レビューで見る
-      - path: ^internal/
+      - path: ^modules/
         linters: [dupl]
       # 補助関数ではなく確認そのものなので、失敗した行をそのまま表示させる
-      - path: ^internal/usecase/(.+/)?storetest/
+      - path: ^modules/[^/]+/internal/usecase/(.+/)?storetest/
         linters: [thelper]
         text: should start from t.Helper
       # logger を作るのと、環境変数を読むのは、cmd とテストだけ
-      - path: (^cmd/|^internal/usecase/(.+/)?storetest/|_test\.go$)
+      - path: (^cmd/|^modules/[^/]+/internal/usecase/(.+/)?storetest/|_test\.go$)
         linters: [forbidigo]
         text: (slog\.New|os\.(Getenv|LookupEnv|Environ|ExpandEnv)|syscall\.(Getenv|Environ))\b
       # 処理の始まりの ctx を作るのは、cmd だけ。テストは usetesting が見る
@@ -136,7 +136,7 @@ linters:
         linters: [forbidigo]
         text: context\.Background\b
       # 保存した値から組み立て直すのは、repository とテストだけ。domain の中では、部品の Reconstruct を呼んで全体を組み立てる
-      - path: (^internal/(domain|adapter/repository)/|^internal/usecase/(.+/)?storetest/|_test\.go$)
+      - path: (^modules/[^/]+/internal/(domain|adapter/repository)/|^modules/[^/]+/internal/usecase/(.+/)?storetest/|_test\.go$)
         linters: [forbidigo]
         # 同じパッケージの中の呼び出しは「.」が付かないので、名前ではなく msg で見分ける
         text: repository だけが使う
@@ -215,7 +215,7 @@ linters:
           files: ["**/internal/adapter/repository/**", "!$test"]
           deny:
             - pkg: github.com/labstack/echo
-              desc: HTTP の要求を受ける処理は internal/adapter/controller に置く
+              desc: HTTP の要求を受ける処理は、モジュールの internal/adapter/controller に置く
             - pkg: net/http
               desc: ほかのサービスを呼ぶ処理は internal/adapter/gateway に、HTTP の入り口は internal/adapter/controller に置く。http.DetectContentType のような計算だけのものは、結果を引数で受け取る。自分たちのデータなら repository のままでよく、状態コードは SDK の判定関数か、このパッケージの定数で比べる
         cmd:
@@ -223,7 +223,7 @@ linters:
           files: ["**/cmd/**", "!$test"]
           deny:
             - pkg: github.com/labstack/echo
-              desc: cmd は http.Handler だけを受け取る。ルートとミドルウェアは internal/adapter/controller に置く
+              desc: cmd は http.Handler だけを受け取る。ルートはモジュールの internal/adapter/controller に、共通のミドルウェアは shared/httpserver に置く
         controller:
           list-mode: lax
           files: ["**/internal/adapter/controller/**", "!$test"]
@@ -235,7 +235,7 @@ linters:
           files: ["**/internal/adapter/gateway/**", "!$test"]
           deny:
             - pkg: github.com/labstack/echo
-              desc: HTTP の要求を受ける処理は internal/adapter/controller に置く
+              desc: HTTP の要求を受ける処理は、モジュールの internal/adapter/controller に置く
             - pkg: database/sql
               desc: 自分たちのデータを読み書きする処理は internal/adapter/repository に置く
     sloglint:
@@ -462,4 +462,4 @@ formatters:
   exclusions:
     # linters と同じ理由。片方だけだと、run が指摘する整形の崩れを fmt が直さない
     generated: disable
-    paths: [^internal/gen/]
+    paths: ['^modules/[^/]+/internal/gen/']

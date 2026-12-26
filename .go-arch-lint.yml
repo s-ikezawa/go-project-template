@@ -1,12 +1,15 @@
 # フォルダの構成と、フォルダどうしのインポートの規則。許すものだけを並べ、書いていないものは落ちる。
 #
-#   cmd               起動と部品の組み立て
-#   internal/domain   業務の決まり
-#   internal/usecase  業務の手順。必要な保存先などを、インターフェースで決める
-#   internal/adapter  外とのやりとり。次の3つのどれかの下に、相手ごとのフォルダを作る。上から順に当てはめて選ぶ
-#     controller      外から呼ばれる入り口。REST、gRPC、メッセージの受信など
-#     repository      自分たちのデータの置き場所。DB、キャッシュ、自分たちのファイルを置く S3 など
-#     gateway         ほかのサービスを呼ぶ。価格や決済の API、メールやメッセージの送信など
+#   cmd                        起動と、モジュールどうしの接続
+#   modules/<名前>             モジュールの入り口。bounded context ごとに1つ。部品の組み立てだけを書く
+#   modules/<名前>/internal    モジュールの中身。ほかのモジュールと cmd からのインポートは、Go のコンパイラーが止める
+#     domain                   業務の決まり
+#     usecase                  業務の手順。必要な保存先などを、インターフェースで決める
+#     adapter                  外とのやりとり。次の3つのどれかの下に、相手ごとのフォルダを作る。上から順に当てはめて選ぶ
+#       controller             外から呼ばれる入り口。REST、gRPC、メッセージの受信など
+#       repository             自分たちのデータの置き場所。DB、キャッシュ、自分たちのファイルを置く S3 など
+#       gateway                ほかのサービスを呼ぶ。価格や決済の API、メールやメッセージの送信など
+#   shared/<名前>              業務を知らない共通の部品
 #
 # 「not attached to any component」は、決めていない場所に Go のファイルがあるという意味。上のどれかに移す。
 # 標準ライブラリはここでは止められない。domain と usecase の分は .golangci.yml の depguard で止める
@@ -16,36 +19,47 @@ allow:
   depOnAnyVendor: false
   # main で保存先の実装を usecase に渡すだけで落ちる。部品の組み立てができなくなるので切る
   deepScan: false
-  # internal/gen と vendor は、ないことが多い。ほかのフォルダの名前を書き間違えたときは、
+  # gen と vendor は、ないことが多い。ほかのフォルダの名前を書き間違えたときは、
   # その中のファイルが「not attached」で落ちる
   ignoreNotFoundComponents: true
-# 除くのは、名前がこの文字で始まるものすべて。internal/gen を書くと internal/generator まで検査されなくなるので、
+# 除くのは、名前がこの文字で始まるものすべて。gen を書くと generator まで検査されなくなるので、
 # 生成コードはここに書かず、components に入れる。.claude には、ほかの作業ツリーが入る
 exclude: [.claude]
 excludeFiles: ['/testdata/']
 components:
   cmd: { in: cmd/** }
-  domain: { in: internal/domain/** }
-  usecase: { in: internal/usecase/** }
-  # adapter を足すときは、1つずつここと deps に書く。まとめて internal/adapter/gateway/** のようにすると、
+  # モジュールを足すときは、入り口を1つずつここと deps に書く。まとめて modules/* のようにすると、
+  # モジュールどうしのインポートを止められない
+  ordering: { in: modules/ordering }
+  inventory: { in: modules/inventory }
+  # モジュールの中身は、まとめて書ける。ほかのモジュールの internal は、コンパイラーが止める
+  domain: { in: modules/*/internal/domain/** }
+  usecase: { in: modules/*/internal/usecase/** }
+  # adapter を足すときは、1つずつここと deps に書く。まとめて adapter/gateway/** のようにすると、
   # その中の adapter どうしのインポートを止められない
-  restapi: { in: internal/adapter/controller/restapi/** }
-  memory: { in: internal/adapter/repository/memory/** }
-  fixedprice: { in: internal/adapter/gateway/fixedprice/** }
-  priceapi: { in: internal/adapter/gateway/priceapi/** }
+  restapi: { in: modules/*/internal/adapter/controller/restapi/** }
+  memory: { in: modules/*/internal/adapter/repository/memory/** }
+  fixedprice: { in: modules/*/internal/adapter/gateway/fixedprice/** }
+  priceapi: { in: modules/*/internal/adapter/gateway/priceapi/** }
   # 道具が生成したコード
-  gen: { in: internal/gen/** }
+  gen: { in: modules/*/internal/gen/** }
+  # 業務を知らない共通の部品。業務の型を置く場所にならないように、1つずつ書く
+  httpserver: { in: shared/httpserver/** }
   vendor: { in: vendor/** }
 # 自分の名前も書く。書かないと、同じフォルダの package x_test から x をインポートできない
 deps:
   cmd: { anyProjectDeps: true, anyVendorDeps: true }
+  # ほかのモジュールは書かない。機能が要るときは、usecase にインターフェースを作り、cmd でつなぐ
+  ordering: { mayDependOn: [ordering, domain, usecase, restapi, memory, fixedprice, priceapi, httpserver], anyVendorDeps: true }
+  inventory: { mayDependOn: [inventory, domain, usecase, restapi, memory, httpserver], anyVendorDeps: true }
   # 外部のライブラリも使わない
   domain: { mayDependOn: [domain] }
   usecase: { mayDependOn: [usecase, domain] }
-  # ほかの adapter の機能が要るときは、usecase にインターフェースを作り、cmd で組み立てる
-  restapi: { mayDependOn: [restapi, usecase, domain, gen], anyVendorDeps: true }
+  # ほかの adapter の機能が要るときは、usecase にインターフェースを作り、モジュールの入り口で組み立てる
+  restapi: { mayDependOn: [restapi, usecase, domain, gen, httpserver], anyVendorDeps: true }
   memory: { mayDependOn: [memory, usecase, domain, gen], anyVendorDeps: true }
   fixedprice: { mayDependOn: [fixedprice, usecase, domain, gen], anyVendorDeps: true }
   priceapi: { mayDependOn: [priceapi, usecase, domain, gen], anyVendorDeps: true }
   gen: { mayDependOn: [gen], anyVendorDeps: true }
+  httpserver: { mayDependOn: [httpserver], anyVendorDeps: true }
   vendor: { anyVendorDeps: true }

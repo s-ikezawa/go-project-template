@@ -50,10 +50,10 @@ forbid -i 'nolint|//lint:|//exhaustive|#nosec|gosec:disable|revive:disable|gocog
 例外は .golangci.yml の linters.exclusions.rules に、パスと linter を絞って書きます。'
 
 # 生成コードの目印。.golangci.yml で generated: disable にしても、revive、unused、ineffassign、unparam、
-# staticcheck の一部は、自分で目印を見つけてそのファイルを飛ばす。スクリプトは internal/gen を見ない
+# staticcheck の一部は、自分で目印を見つけてそのファイルを飛ばす。スクリプトは modules/<名前>/internal/gen を見ない
 forbid '(//|/\*).*(Code generated|DO NOT EDIT|Created by cgo)' \
-	'生成コードの目印は internal/gen の外では使えません。検査の一部が動かなくなります。
-手で書いたコードなら目印を消し、道具が生成したコードなら internal/gen に出力してください。'
+	'生成コードの目印は modules/<名前>/internal/gen の外では使えません。検査の一部が動かなくなります。
+手で書いたコードなら目印を消し、道具が生成したコードなら modules/<名前>/internal/gen に出力してください。'
 
 # errcheck は関数の戻り値だけを見るので、受け取ったあとに捨てる書き方は通ってしまう
 forbid '_ = (err|[A-Za-z0-9]*Err)[0-9]*([^A-Za-z0-9_]|$)' \
@@ -138,20 +138,21 @@ while IFS= read -r line; do
 	fi
 done <<<"$found_tests"
 
-# internal/gen は検査しないので、手で書いたコードを置かせない。目印は、Go が決めている生成コードの書き方
-if [[ -d internal/gen ]]; then
+# modules/<名前>/internal/gen は検査しないので、手で書いたコードを置かせない。目印は、Go が決めている生成コードの書き方
+for gen in modules/*/internal/gen; do
+	if [[ ! -d "$gen" ]]; then continue; fi
 	status=0
-	handwritten=$(find internal/gen -name '*.go' ! -type d -exec sh -c '
+	handwritten=$(find "$gen" -name '*.go' ! -type d -exec sh -c '
 		for file; do grep -qE "^// Code generated .* DO NOT EDIT\.[[:space:]]*$" "$file" || printf "%s\n" "$file"; done
 	' sh {} +) || status=$?
 	if ((status != 0)); then
-		echo "internal/gen の検査を実行できませんでした（find の終了コード: ${status}）" >&2
+		echo "$gen の検査を実行できませんでした（find の終了コード: ${status}）" >&2
 		exit 1
 	fi
 	if [[ -n "$handwritten" ]]; then
-		printf '%s\n\n%s\n\n' "$handwritten" 'internal/gen には、道具が生成したコードだけを置けます。手で書いたコードは、ほかのフォルダへ移してください。' >&2
+		printf '%s\n\n%s\n\n' "$handwritten" "$gen には、道具が生成したコードだけを置けます。手で書いたコードは、ほかのフォルダへ移してください。" >&2
 		found=1
 	fi
-fi
+done
 
 exit "$found"

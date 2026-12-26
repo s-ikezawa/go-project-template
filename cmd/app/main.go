@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,12 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/s-ikezawa/go-project-template/internal/adapter/controller/restapi"
-	"github.com/s-ikezawa/go-project-template/internal/adapter/gateway/fixedprice"
-	"github.com/s-ikezawa/go-project-template/internal/adapter/gateway/priceapi"
-	"github.com/s-ikezawa/go-project-template/internal/adapter/repository/memory"
-	"github.com/s-ikezawa/go-project-template/internal/domain"
-	"github.com/s-ikezawa/go-project-template/internal/usecase"
+	"github.com/s-ikezawa/go-project-template/modules/ordering"
+	"github.com/s-ikezawa/go-project-template/shared/httpserver"
 )
 
 const (
@@ -30,9 +25,8 @@ const (
 	idleTimeout       = 2 * time.Minute
 	// 応答を書き終えるまでの上限。長く送り続ける応答を足すときは、その処理だけ http.ResponseController で延ばす
 	writeTimeout = 30 * time.Second
-	// 受けている要求を終わらせられるように、restapi.RequestTimeout より長くする。writeTimeout も同じ
+	// 受けている要求を終わらせられるように、httpserver.RequestTimeout より長くする。writeTimeout も同じ
 	shutdownTimeout = 25 * time.Second
-	priceTimeout    = 3 * time.Second
 )
 
 func main() {
@@ -53,12 +47,7 @@ func main() {
 }
 
 func run(ctx context.Context, addr, priceURL string, logger *slog.Logger) error {
-	// DB に替えるときは、ここで接続を開き、serve から戻ったあとで閉じる
-	stock, err := domain.NewStock("sample", 10)
-	if err != nil {
-		return fmt.Errorf("sample stock: %w", err)
-	}
-	handler, err := newHandler(memory.NewStore(stock), priceURL, logger)
+	handler, err := newHandler(priceURL, logger)
 	if err != nil {
 		return err
 	}
@@ -71,21 +60,14 @@ func run(ctx context.Context, addr, priceURL string, logger *slog.Logger) error 
 	return serve(ctx, listener, newServer(handler, logger))
 }
 
-// newHandler は、部品を組み立てる。テストが DB なしで動くように、保存先は引数で受け取る。
-func newHandler(store usecase.Store, priceURL string, logger *slog.Logger) (http.Handler, error) {
-	prices, err := newPrices(priceURL)
+// newHandler は、モジュールを組み立てて、1つの HTTP の入り口にまとめる。
+// モジュールどうしは、お互いを知らない。ほかのモジュールの機能が要るときは、ここで型を合わせて渡す。
+func newHandler(priceURL string, logger *slog.Logger) (http.Handler, error) {
+	orders, err := ordering.New(ordering.Config{PriceURL: priceURL})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ordering: %w", err)
 	}
-	orders := usecase.NewOrders(store, prices, rand.Text)
-	return restapi.New(orders, logger), nil
-}
-
-func newPrices(priceURL string) (usecase.Prices, error) {
-	if priceURL == "" {
-		return fixedprice.New(map[string]int{"sample": 120}), nil
-	}
-	return priceapi.New(priceURL, priceTimeout)
+	return httpserver.New(logger, orders), nil
 }
 
 // serve は、ctx が終わるまで要求を受け、受けている分を終わらせてから戻る。

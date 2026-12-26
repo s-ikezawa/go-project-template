@@ -10,9 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/s-ikezawa/go-project-template/internal/adapter/controller/restapi"
-	"github.com/s-ikezawa/go-project-template/internal/adapter/repository/memory"
-	"github.com/s-ikezawa/go-project-template/internal/domain"
+	"github.com/s-ikezawa/go-project-template/shared/httpserver"
 )
 
 type orderResponse struct {
@@ -37,11 +35,7 @@ func post(t *testing.T, handler http.Handler, path, body string) (status int, or
 // 組み立てた全体で、在庫が足りなくなり、取り消すとまた注文できることを確かめる。
 func TestOrderFlow(t *testing.T) {
 	const all = `{"product_id":"sample","quantity":10}`
-	stock, err := domain.NewStock("sample", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler, err := newHandler(memory.NewStore(stock), newPriceServer(t), slog.New(slog.DiscardHandler))
+	handler, err := newHandler(newPriceServer(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,16 +116,9 @@ func newPriceServer(t *testing.T) string {
 	return server.URL
 }
 
-func TestNewPrices(t *testing.T) {
-	priceURL := newPriceServer(t)
-	for url, want := range map[string]int{"": 120, priceURL: 350} {
-		prices, err := newPrices(url)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, err := prices.UnitPrice(t.Context(), "sample"); got != want || err != nil {
-			t.Errorf("newPrices(%q): UnitPrice() = %d, %v, want %d", url, got, err, want)
-		}
+func TestNewHandlerRejectsInvalidPriceURL(t *testing.T) {
+	if _, err := newHandler("localhost:8081", slog.New(slog.DiscardHandler)); err == nil {
+		t.Error("newHandler() error = nil, want エラー")
 	}
 }
 
@@ -141,7 +128,7 @@ func TestNewServerHasTimeouts(t *testing.T) {
 		t.Errorf("時間の上限がない: %+v", s)
 	}
 	// 短いと、受けている要求を途中で切る
-	if s.WriteTimeout <= restapi.RequestTimeout || shutdownTimeout <= restapi.RequestTimeout {
-		t.Errorf("writeTimeout = %v, shutdownTimeout = %v, want どちらも %v より長い", s.WriteTimeout, shutdownTimeout, restapi.RequestTimeout)
+	if s.WriteTimeout <= httpserver.RequestTimeout || shutdownTimeout <= httpserver.RequestTimeout {
+		t.Errorf("writeTimeout = %v, shutdownTimeout = %v, want どちらも %v より長い", s.WriteTimeout, shutdownTimeout, httpserver.RequestTimeout)
 	}
 }
