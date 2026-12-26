@@ -1,9 +1,10 @@
-// Package memory は、注文と在庫をメモリに保存する。プログラムを終えると消える。
+// Package memory は、注文をメモリに保存する。プログラムを終えると消える。
 package memory
 
 import (
 	"context"
 	"maps"
+	"slices"
 	"sync"
 
 	"github.com/s-ikezawa/go-project-template/modules/ordering/internal/domain"
@@ -17,26 +18,17 @@ type Store struct {
 }
 
 // data は、保存している中身。usecase.Tx の実装でもある。
-type data struct {
-	orders map[string]domain.Order
-	stocks map[string]domain.Stock
-}
+type data struct{ orders map[string]domain.Order }
 
-// NewStore は、最初の在庫を入れた保存先を作る。
-func NewStore(stocks ...domain.Stock) *Store {
-	d := data{orders: map[string]domain.Order{}, stocks: map[string]domain.Stock{}}
-	for _, stock := range stocks {
-		d.stocks[stock.ProductID()] = stock
-	}
-	return &Store{data: d}
-}
+// NewStore は、空の保存先を作る。
+func NewStore() *Store { return &Store{data: data{orders: map[string]domain.Order{}}} }
 
 // InTx は、写しを変更し、fn が成功したときだけ入れ替える。fn の中で InTx を呼ぶと、終わらなくなる。
 func (s *Store) InTx(ctx context.Context, fn func(ctx context.Context, tx usecase.Tx) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	next := data{orders: maps.Clone(s.data.orders), stocks: maps.Clone(s.data.stocks)}
+	next := data{orders: maps.Clone(s.data.orders)}
 	if err := fn(ctx, next); err != nil {
 		return err
 	}
@@ -45,6 +37,28 @@ func (s *Store) InTx(ctx context.Context, fn func(ctx context.Context, tx usecas
 	}
 	s.data = next
 	return nil
+}
+
+// ReadOrder は、今の注文を返す。
+func (s *Store) ReadOrder(ctx context.Context, id string) (domain.Order, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.Order(ctx, id)
+}
+
+// UnfinishedIDs は、途中の注文の番号を、小さい順に返す。
+func (s *Store) UnfinishedIDs(_ context.Context, after string, limit int) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var ids []string
+	for id, order := range s.data.orders {
+		if order.Unfinished() && id > after {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids[:min(limit, len(ids))], nil
 }
 
 func (d data) Order(_ context.Context, id string) (domain.Order, error) {
@@ -57,18 +71,5 @@ func (d data) Order(_ context.Context, id string) (domain.Order, error) {
 
 func (d data) SaveOrder(_ context.Context, order domain.Order) error {
 	d.orders[order.ID()] = order
-	return nil
-}
-
-func (d data) Stock(_ context.Context, productID string) (domain.Stock, error) {
-	stock, ok := d.stocks[productID]
-	if !ok {
-		return domain.Stock{}, usecase.ErrNotFound
-	}
-	return stock, nil
-}
-
-func (d data) SaveStock(_ context.Context, stock domain.Stock) error {
-	d.stocks[stock.ProductID()] = stock
 	return nil
 }

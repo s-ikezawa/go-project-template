@@ -1,14 +1,19 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/s-ikezawa/go-project-template/shared/httpserver"
 )
@@ -35,23 +40,32 @@ func post(t *testing.T, handler http.Handler, path, body string) (status int, or
 // 組み立てた全体で、在庫が足りなくなり、取り消すとまた注文できることを確かめる。
 func TestOrderFlow(t *testing.T) {
 	const all = `{"product_id":"sample","quantity":10}`
-	handler, err := newHandler(newPriceServer(t), slog.New(slog.DiscardHandler))
+	a, err := newApp(newPriceServer(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	status, order := post(t, handler, "/orders", all)
+	status, order := post(t, a.handler, "/orders", all)
 	if status != http.StatusCreated || order.UnitPrice != 350 {
 		t.Fatalf("注文: status = %d, 単価 %d, want %d, 単価 350", status, order.UnitPrice, http.StatusCreated)
 	}
-	if status, _ := post(t, handler, "/orders", all); status != http.StatusConflict {
+	if status, _ := post(t, a.handler, "/orders", all); status != http.StatusConflict {
 		t.Errorf("在庫がないときの注文: status = %d, want %d", status, http.StatusConflict)
 	}
-	if status, got := post(t, handler, "/orders/"+order.ID+"/cancel", ""); status != http.StatusOK || got.Status != "canceled" {
+	if status, got := post(t, a.handler, "/orders/"+order.ID+"/cancel", ""); status != http.StatusOK || got.Status != "canceled" {
 		t.Errorf("取り消し: status = %d %q, want %d canceled", status, got.Status, http.StatusOK)
 	}
-	if status, _ := post(t, handler, "/orders", all); status != http.StatusCreated {
+	if status, _ := post(t, a.handler, "/orders", all); status != http.StatusCreated {
 		t.Errorf("取り消したあとの注文: status = %d, want %d", status, http.StatusCreated)
+	}
+	if err := a.resume(t.Context()); err != nil {
+		t.Error(err)
+	}
+	// 断った分と、取り消した分は、在庫を減らさない
+	rec := httptest.NewRecorder()
+	a.handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/stocks/sample", http.NoBody))
+	if got, want := strings.TrimSpace(rec.Body.String()), `{"product_id":"sample","available":0}`; got != want {
+		t.Errorf("在庫 = %s, want %s", got, want)
 	}
 }
 
@@ -116,9 +130,9 @@ func newPriceServer(t *testing.T) string {
 	return server.URL
 }
 
-func TestNewHandlerRejectsInvalidPriceURL(t *testing.T) {
-	if _, err := newHandler("localhost:8081", slog.New(slog.DiscardHandler)); err == nil {
-		t.Error("newHandler() error = nil, want エラー")
+func TestNewAppRejectsInvalidPriceURL(t *testing.T) {
+	if _, err := newApp("localhost:8081", slog.New(slog.DiscardHandler)); err == nil {
+		t.Error("newApp() error = nil, want エラー")
 	}
 }
 
@@ -131,4 +145,32 @@ func TestNewServerHasTimeouts(t *testing.T) {
 	if s.WriteTimeout <= httpserver.RequestTimeout || shutdownTimeout <= httpserver.RequestTimeout {
 		t.Errorf("writeTimeout = %v, shutdownTimeout = %v, want どちらも %v より長い", s.WriteTimeout, shutdownTimeout, httpserver.RequestTimeout)
 	}
+}
+
+func TestRepeat(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var logs bytes.Buffer
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		start := time.Now()
+		var called []time.Duration
+		repeat(ctx, time.Second, func(ctx context.Context) error {
+			if _, ok := ctx.Deadline(); !ok {
+				t.Error("時間の上限がない")
+			}
+			called = append(called, time.Since(start))
+			if len(called) == 3 {
+				cancel()
+			}
+			return errors.New("failed")
+		}, slog.New(slog.NewTextHandler(&logs, nil)))
+
+		if want := []time.Duration{0, time.Second, 2 * time.Second}; !slices.Equal(called, want) {
+			t.Errorf("動いた時刻 = %v, want %v", called, want)
+		}
+		// 止めたあとの3回目は、記録しない
+		if got := strings.Count(logs.String(), "resume failed"); got != 2 {
+			t.Errorf("記録した失敗 = %d, want 2", got)
+		}
+	})
 }

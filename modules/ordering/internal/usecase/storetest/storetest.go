@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 
@@ -12,125 +13,70 @@ import (
 	"github.com/s-ikezawa/go-project-template/modules/ordering/internal/usecase"
 )
 
-const (
-	productID = "p1"
-	// PostgreSQL の接続数の上限（初期設定は 100）に当たらない数にする
-	concurrency = 30
-)
-
 var errAfterSave = errors.New("after save")
 
-// Run は、newStore が返す保存先を確かめる。newStore は、渡した在庫だけが入った、新しい保存先を返す。
-func Run(t *testing.T, newStore func(t *testing.T, stock domain.Stock) usecase.Store) {
+// Run は、newStore が返す保存先を確かめる。newStore は、空の新しい保存先を返す。
+func Run(t *testing.T, newStore func(t *testing.T) usecase.Store) {
 	t.Helper()
 	tests := map[string]func(*testing.T, usecase.Store){
-		"保存したものを読める":         savesAndLoads,
-		"ないものは ErrNotFound":  returnsNotFound,
-		"失敗したら何も保存しない":       discardsOnError,
-		"ほかの注文と在庫を変えない":      keepsOthers,
-		"中断したら何も保存しない":       discardsOnCancel,
-		"途中の中断を ctx のエラーで返す": returnsCanceled,
-		"panic しても何も保存しない":   discardsOnPanic,
-		"同時に動いても在庫を超えない":     serializesReserve,
-		"同時に取り消しても1回だけ成功する":  serializesCancel,
+		"保存したものを読める":           savesAndLoads,
+		"ないものは ErrNotFound":    returnsNotFound,
+		"失敗したら何も保存しない":         discardsOnError,
+		"ほかの注文を変えない":           keepsOthers,
+		"中断したら何も保存しない":         discardsOnCancel,
+		"途中の中断を ctx のエラーで返す":   returnsCanceled,
+		"panic しても何も保存しない":     discardsOnPanic,
+		"同時に取り消しても1回だけ成功する":    serializesCancel,
+		"途中の注文だけを、小さい順に続きから返す": listsUnfinished,
 	}
 	for name, test := range tests {
-		t.Run(name, func(t *testing.T) { test(t, newStore(t, newStock(t, 10))) })
+		t.Run(name, func(t *testing.T) { test(t, newStore(t)) })
 	}
 }
 
 func savesAndLoads(t *testing.T, store usecase.Store) {
-	// 数量と単価を取り違えたり、数量を保存し忘れたりすると見つかるように、違う値にする
-	placed := newOrderOf(t, "o1", 3)
-	canceled, err := placed.Cancel()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, order := range []domain.Order{placed, canceled} {
-		if err := store.InTx(t.Context(), saveBoth(order, newStock(t, 7))); err != nil {
-			t.Fatal(err)
+	pending := newOrder(t, "o1")
+	confirmed := pending.Confirm()
+	canceling := cancel(t, confirmed)
+	for _, order := range []domain.Order{pending, pending.Reject(), confirmed, canceling, canceling.FinishCancel()} {
+		saveAll(t, store, order)
+		if got, err := load(t, store, "o1"); got != order || err != nil {
+			t.Errorf("Order() = %+v, %v, want %+v", got, err, order)
 		}
-		gotOrder, gotStock := load(t, store, "o1")
-		if gotOrder != order || gotStock.Available() != 7 {
-			t.Errorf("読んだもの = %+v, %+v, 保存したもの = %+v, 在庫 7", gotOrder, gotStock, order)
+		if got, err := store.ReadOrder(t.Context(), "o1"); got != order || err != nil {
+			t.Errorf("ReadOrder() = %+v, %v, want %+v", got, err, order)
 		}
 	}
 }
 
 func returnsNotFound(t *testing.T, store usecase.Store) {
-	err := store.InTx(t.Context(), func(ctx context.Context, tx usecase.Tx) error {
-		if _, err := tx.Order(ctx, "none"); !errors.Is(err, usecase.ErrNotFound) {
-			t.Errorf("Order() error = %v, want %v", err, usecase.ErrNotFound)
-		}
-		if _, err := tx.Stock(ctx, "none"); !errors.Is(err, usecase.ErrNotFound) {
-			t.Errorf("Stock() error = %v, want %v", err, usecase.ErrNotFound)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := load(t, store, "none"); !errors.Is(err, usecase.ErrNotFound) {
+		t.Errorf("Order() error = %v, want %v", err, usecase.ErrNotFound)
+	}
+	if _, err := store.ReadOrder(t.Context(), "none"); !errors.Is(err, usecase.ErrNotFound) {
+		t.Errorf("ReadOrder() error = %v, want %v", err, usecase.ErrNotFound)
 	}
 }
 
 func discardsOnError(t *testing.T, store usecase.Store) {
 	err := store.InTx(t.Context(), func(ctx context.Context, tx usecase.Tx) error {
-		if err := saveBoth(newOrder(t, "o1"), newStock(t, 0))(ctx, tx); err != nil {
+		if err := tx.SaveOrder(ctx, newOrder(t, "o1")); err != nil {
 			return err
 		}
 		return errAfterSave
 	})
 	if !errors.Is(err, errAfterSave) {
-		t.Fatalf("InTx() error = %v, want %v", err, errAfterSave)
+		t.Errorf("InTx() error = %v, want %v", err, errAfterSave)
 	}
-
-	err = store.InTx(t.Context(), func(ctx context.Context, tx usecase.Tx) error {
-		if _, err := tx.Order(ctx, "o1"); !errors.Is(err, usecase.ErrNotFound) {
-			t.Errorf("失敗したあとの Order() error = %v, want %v", err, usecase.ErrNotFound)
-		}
-		stock, err := tx.Stock(ctx, productID)
-		if stock.Available() != 10 {
-			t.Errorf("失敗したあとの在庫 = %d, want 10", stock.Available())
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	wantNothing(t, store)
 }
 
 // keepsOthers は、UPDATE の WHERE を書き忘れた実装を見つける。
 func keepsOthers(t *testing.T, store usecase.Store) {
-	const otherID = "p2"
-	other, err := domain.NewStock(otherID, 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	otherOrder := newOrder(t, "o2")
-	canceled, err := newOrder(t, "o1").Cancel()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, save := range []func(context.Context, usecase.Tx) error{
-		saveBoth(otherOrder, other),
-		saveBoth(newOrder(t, "o1"), newStock(t, 9)),
-		saveBoth(canceled, newStock(t, 10)),
-	} {
-		if err := store.InTx(t.Context(), save); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	err = store.InTx(t.Context(), func(ctx context.Context, tx usecase.Tx) error {
-		if got, err := tx.Order(ctx, "o2"); got != otherOrder || err != nil {
-			t.Errorf("ほかの注文 = %+v, %v, want %+v", got, err, otherOrder)
-		}
-		if got, err := tx.Stock(ctx, otherID); got != other || err != nil {
-			t.Errorf("ほかの在庫 = %+v, %v, want %+v", got, err, other)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	other := newOrder(t, "o2")
+	saveAll(t, store, other, newOrder(t, "o1"), newOrder(t, "o1").Confirm())
+	if got, err := load(t, store, "o2"); got != other || err != nil {
+		t.Errorf("ほかの注文 = %+v, %v, want %+v", got, err, other)
 	}
 }
 
@@ -138,30 +84,19 @@ func discardsOnCancel(t *testing.T, store usecase.Store) {
 	ctx, cancel := context.WithCancel(t.Context())
 	err := store.InTx(ctx, func(ctx context.Context, tx usecase.Tx) error {
 		defer cancel()
-		return tx.SaveStock(ctx, newStock(t, 0))
+		return tx.SaveOrder(ctx, newOrder(t, "o1"))
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("InTx() error = %v, want %v", err, context.Canceled)
 	}
-
-	err = store.InTx(t.Context(), func(ctx context.Context, tx usecase.Tx) error {
-		stock, err := tx.Stock(ctx, productID)
-		if stock.Available() != 10 {
-			t.Errorf("中断したあとの在庫 = %d, want 10", stock.Available())
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	wantNothing(t, store)
 }
 
 // returnsCanceled は、中断をドライバー独自のエラーで返す実装を見つける。相手が切っただけで、こちらの失敗として記録される。
 func returnsCanceled(t *testing.T, store usecase.Store) {
 	for name, access := range map[string]func(context.Context, usecase.Tx) error{
-		"Order": func(ctx context.Context, tx usecase.Tx) error { _, err := tx.Order(ctx, "o1"); return err },
-		"Stock": func(ctx context.Context, tx usecase.Tx) error { _, err := tx.Stock(ctx, productID); return err },
-		"Save":  saveBoth(newOrder(t, "o1"), newStock(t, 9)),
+		"Order":     func(ctx context.Context, tx usecase.Tx) error { _, err := tx.Order(ctx, "o1"); return err },
+		"SaveOrder": func(ctx context.Context, tx usecase.Tx) error { return tx.SaveOrder(ctx, newOrder(t, "o1")) },
 	} {
 		ctx, cancel := context.WithCancel(t.Context())
 		err := store.InTx(ctx, func(ctx context.Context, tx usecase.Tx) error {
@@ -185,58 +120,22 @@ func discardsOnPanic(t *testing.T, store usecase.Store) {
 			}
 		}()
 		err := store.InTx(t.Context(), func(ctx context.Context, tx usecase.Tx) error {
-			if err := saveBoth(newOrder(t, "o1"), newStock(t, 0))(ctx, tx); err != nil {
+			if err := tx.SaveOrder(ctx, newOrder(t, "o1")); err != nil {
 				t.Error(err)
 			}
 			panic("after save")
 		})
 		t.Errorf("InTx() が戻った: %v", err)
 	}()
-
 	// ロックが残っていると、ここで止まる
-	err := store.InTx(t.Context(), func(ctx context.Context, tx usecase.Tx) error {
-		stock, err := tx.Stock(ctx, productID)
-		if stock.Available() != 10 {
-			t.Errorf("panic したあとの在庫 = %d, want 10", stock.Available())
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func serializesReserve(t *testing.T, store usecase.Store) {
-	var wg sync.WaitGroup
-	results := make(chan error, concurrency)
-	order := newOrder(t, "o1")
-	for range cap(results) {
-		wg.Go(func() { results <- store.InTx(t.Context(), reserve(order)) })
-	}
-	wg.Wait()
-	close(results)
-
-	succeeded := 0
-	for err := range results {
-		switch {
-		case err == nil:
-			succeeded++
-		case !errors.Is(err, domain.ErrInsufficientStock):
-			t.Errorf("InTx() error = %v", err)
-		}
-	}
-	if _, stock := load(t, store, "o1"); succeeded != 10 || stock.Available() != 0 {
-		t.Errorf("在庫 10 から1つずつ%d回引き当てた: 成功 = %d, 残り = %d, want 10, 0", concurrency, succeeded, stock.Available())
-	}
+	wantNothing(t, store)
 }
 
 // serializesCancel は、注文の行を読むときのロックを忘れた実装を見つける。1件だけだと見逃すことが多いので、繰り返す。
 func serializesCancel(t *testing.T, store usecase.Store) {
 	for i := range 50 {
 		id := fmt.Sprintf("o%d", i)
-		if err := store.InTx(t.Context(), saveBoth(newOrder(t, id), newStock(t, 0))); err != nil {
-			t.Fatal(err)
-		}
+		saveAll(t, store, newOrder(t, id).Confirm())
 
 		var wg sync.WaitGroup
 		start := make(chan struct{})
@@ -244,7 +143,7 @@ func serializesCancel(t *testing.T, store usecase.Store) {
 		for range cap(results) {
 			wg.Go(func() {
 				<-start
-				results <- store.InTx(t.Context(), cancelOrder(id))
+				results <- store.InTx(t.Context(), cancelSaved(id))
 			})
 		}
 		close(start)
@@ -259,86 +158,81 @@ func serializesCancel(t *testing.T, store usecase.Store) {
 				t.Errorf("InTx() error = %v", err)
 			}
 		}
-		if _, stock := load(t, store, id); succeeded != 1 || stock.Available() != 1 {
-			t.Fatalf("1個の注文を同時に取り消した: 成功 = %d, 在庫 = %d, want 1, 1", succeeded, stock.Available())
+		if succeeded != 1 {
+			t.Fatalf("1つの注文を同時に取り消した: 成功 = %d, want 1", succeeded)
 		}
 	}
 }
 
-func cancelOrder(id string) func(context.Context, usecase.Tx) error {
+func listsUnfinished(t *testing.T, store usecase.Store) {
+	canceling := cancel(t, newOrder(t, "o3").Confirm())
+	saveAll(t, store,
+		newOrder(t, "o5"), newOrder(t, "o1"), canceling, newOrder(t, "o7"),
+		newOrder(t, "o2").Confirm(), newOrder(t, "o4").Reject(), cancel(t, newOrder(t, "o6").Confirm()).FinishCancel(),
+	)
+	for _, tt := range []struct {
+		after string
+		limit int
+		want  []string
+	}{
+		{limit: 10, want: []string{"o1", "o3", "o5", "o7"}},
+		{limit: 2, want: []string{"o1", "o3"}},
+		{after: "o3", limit: 1, want: []string{"o5"}},
+		{after: "o7", limit: 10},
+	} {
+		got, err := store.UnfinishedIDs(t.Context(), tt.after, tt.limit)
+		if !slices.Equal(got, tt.want) || err != nil {
+			t.Errorf("UnfinishedIDs(%q, %d) = %v, %v, want %v", tt.after, tt.limit, got, err, tt.want)
+		}
+	}
+}
+
+func cancelSaved(id string) func(context.Context, usecase.Tx) error {
 	return func(ctx context.Context, tx usecase.Tx) error {
 		order, err := tx.Order(ctx, id)
 		if err != nil {
 			return err
 		}
-		canceled, err := order.Cancel()
+		canceling, err := order.Cancel()
 		if err != nil {
 			return err
 		}
-		stock, err := tx.Stock(ctx, productID)
-		if err != nil {
-			return err
-		}
-		return saveBoth(canceled, stock.Release(order))(ctx, tx)
+		return tx.SaveOrder(ctx, canceling)
 	}
 }
 
-func reserve(order domain.Order) func(context.Context, usecase.Tx) error {
-	return func(ctx context.Context, tx usecase.Tx) error {
-		stock, err := tx.Stock(ctx, productID)
-		if err != nil {
-			return err
-		}
-		reserved, err := stock.Reserve(order)
-		if err != nil {
-			return err
-		}
-		return saveBoth(order, reserved)(ctx, tx)
-	}
-}
-
-func saveBoth(order domain.Order, stock domain.Stock) func(context.Context, usecase.Tx) error {
-	return func(ctx context.Context, tx usecase.Tx) error {
-		if err := tx.SaveOrder(ctx, order); err != nil {
-			return err
-		}
-		return tx.SaveStock(ctx, stock)
-	}
-}
-
-func load(t *testing.T, store usecase.Store, orderID string) (order domain.Order, stock domain.Stock) {
+func saveAll(t *testing.T, store usecase.Store, orders ...domain.Order) {
 	t.Helper()
+	for _, order := range orders {
+		err := store.InTx(t.Context(), func(ctx context.Context, tx usecase.Tx) error { return tx.SaveOrder(ctx, order) })
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func load(t *testing.T, store usecase.Store, id string) (domain.Order, error) {
+	t.Helper()
+	var order domain.Order
 	err := store.InTx(t.Context(), func(ctx context.Context, tx usecase.Tx) error {
 		var err error
-		if order, err = tx.Order(ctx, orderID); err != nil {
-			return err
-		}
-		stock, err = tx.Stock(ctx, productID)
+		order, err = tx.Order(ctx, id)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return order, stock
+	return order, err
 }
 
-func newStock(t *testing.T, available int) domain.Stock {
+func wantNothing(t *testing.T, store usecase.Store) {
 	t.Helper()
-	stock, err := domain.NewStock(productID, available)
-	if err != nil {
-		t.Fatal(err)
+	if got, err := load(t, store, "o1"); !errors.Is(err, usecase.ErrNotFound) {
+		t.Errorf("保存されていた: %+v, %v", got, err)
 	}
-	return stock
 }
 
 func newOrder(t *testing.T, id string) domain.Order {
 	t.Helper()
-	return newOrderOf(t, id, 1)
-}
-
-func newOrderOf(t *testing.T, id string, quantity int) domain.Order {
-	t.Helper()
-	item, err := domain.NewItem(productID, quantity)
+	// 数量と単価を取り違えたり、数量を保存し忘れたりすると見つかるように、違う値にする
+	item, err := domain.NewItem("p1", 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,4 +241,13 @@ func newOrderOf(t *testing.T, id string, quantity int) domain.Order {
 		t.Fatal(err)
 	}
 	return order
+}
+
+func cancel(t *testing.T, order domain.Order) domain.Order {
+	t.Helper()
+	canceling, err := order.Cancel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return canceling
 }

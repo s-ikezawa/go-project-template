@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/s-ikezawa/go-project-template/modules/inventory"
 	"github.com/s-ikezawa/go-project-template/modules/ordering"
 	"github.com/s-ikezawa/go-project-template/shared/httpserver"
 )
@@ -27,6 +29,9 @@ const (
 	writeTimeout = 30 * time.Second
 	// 受けている要求を終わらせられるように、httpserver.RequestTimeout より長くする。writeTimeout も同じ
 	shutdownTimeout = 25 * time.Second
+	// 途中で止まった処理の続きを進める間隔と、1回にかけてよい時間
+	resumeInterval = 10 * time.Second
+	resumeTimeout  = time.Minute
 )
 
 func main() {
@@ -47,7 +52,7 @@ func main() {
 }
 
 func run(ctx context.Context, addr, priceURL string, logger *slog.Logger) error {
-	handler, err := newHandler(priceURL, logger)
+	a, err := newApp(priceURL, logger)
 	if err != nil {
 		return err
 	}
@@ -57,17 +62,54 @@ func run(ctx context.Context, addr, priceURL string, logger *slog.Logger) error 
 		return fmt.Errorf("listen: %w", err)
 	}
 	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
-	return serve(ctx, listener, newServer(handler, logger))
+
+	resumeCtx, stopResume := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { repeat(resumeCtx, resumeInterval, a.resume, logger) })
+	defer wg.Wait()
+	defer stopResume()
+	return serve(ctx, listener, newServer(a.handler, logger))
 }
 
-// newHandler は、モジュールを組み立てて、1つの HTTP の入り口にまとめる。
-// モジュールどうしは、お互いを知らない。ほかのモジュールの機能が要るときは、ここで型を合わせて渡す。
-func newHandler(priceURL string, logger *slog.Logger) (http.Handler, error) {
-	orders, err := ordering.New(ordering.Config{PriceURL: priceURL})
-	if err != nil {
-		return nil, fmt.Errorf("ordering: %w", err)
+// repeat は、ctx が終わるまで、f をすぐに1回と、そのあと interval ごとに動かす。
+func repeat(ctx context.Context, interval time.Duration, f func(ctx context.Context) error, logger *slog.Logger) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		runCtx, cancel := context.WithTimeout(ctx, resumeTimeout)
+		// 止めるために中断した分は、次に起動したときに続きを進めるので、失敗として記録しない
+		if err := f(runCtx); err != nil && ctx.Err() == nil {
+			logger.ErrorContext(ctx, "resume failed", "error", err)
+		}
+		cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
-	return httpserver.New(logger, orders), nil
+}
+
+// app は、組み立てたプログラム。
+type app struct {
+	handler http.Handler
+	// resume は、途中で止まった処理の続きを進める
+	resume func(ctx context.Context) error
+}
+
+// newApp は、モジュールを組み立てて、つなぐ。
+func newApp(priceURL string, logger *slog.Logger) (app, error) {
+	stocks, err := inventory.New(inventory.Config{InitialStocks: map[string]int{"sample": 10}})
+	if err != nil {
+		return app{}, fmt.Errorf("inventory: %w", err)
+	}
+	orders, err := ordering.New(ordering.Config{
+		Inventory: orderingInventory{stocks: stocks}, Logger: logger, PriceURL: priceURL,
+	})
+	if err != nil {
+		return app{}, fmt.Errorf("ordering: %w", err)
+	}
+	return app{handler: httpserver.New(logger, orders, stocks), resume: orders.Resume}, nil
 }
 
 // serve は、ctx が終わるまで要求を受け、受けている分を終わらせてから戻る。

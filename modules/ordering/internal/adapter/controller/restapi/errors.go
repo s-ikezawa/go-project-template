@@ -19,6 +19,8 @@ func errorStatus(err error) (status int, message string, ok bool) {
 		return http.StatusNotFound, usecase.ErrNotFound.Error(), true
 	case errors.Is(err, domain.ErrInsufficientStock):
 		return http.StatusConflict, domain.ErrInsufficientStock.Error(), true
+	case errors.Is(err, domain.ErrNotConfirmed):
+		return http.StatusConflict, domain.ErrNotConfirmed.Error(), true
 	case errors.Is(err, domain.ErrAlreadyCanceled):
 		return http.StatusConflict, domain.ErrAlreadyCanceled.Error(), true
 	case errors.Is(err, usecase.ErrUnavailable):

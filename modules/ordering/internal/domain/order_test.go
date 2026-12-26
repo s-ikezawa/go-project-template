@@ -65,44 +65,71 @@ func TestPlaceOrder(t *testing.T) {
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("PlaceOrder() error = %v, want %v", err, tt.want)
 			}
-			if tt.want == nil && (got.Status() != domain.OrderPlaced || got.UnitPrice() != tt.unitPrice) {
+			if tt.want == nil && (got.Status() != domain.OrderPending || got.UnitPrice() != tt.unitPrice) {
 				t.Errorf("PlaceOrder() = %+v", got)
 			}
 		})
 	}
 }
 
-func TestOrderCancel(t *testing.T) {
-	order := placeOrder(t, 1)
-
-	canceled, err := order.Cancel()
+func TestOrderTransitions(t *testing.T) {
+	pending := placeOrder(t, 1)
+	confirmed := pending.Confirm()
+	canceling, err := confirmed.Cancel()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if canceled.Status() != domain.OrderCanceled {
-		t.Errorf("Status() = %q, want %q", canceled.Status(), domain.OrderCanceled)
-	}
-	if order.Status() != domain.OrderPlaced {
-		t.Errorf("元の注文が変わった: Status() = %q", order.Status())
-	}
+	canceled := canceling.FinishCancel()
 
-	if _, err := canceled.Cancel(); !errors.Is(err, domain.ErrAlreadyCanceled) {
-		t.Errorf("2回目の Cancel() error = %v, want %v", err, domain.ErrAlreadyCanceled)
+	// want は、Confirm、Reject、FinishCancel を順に呼んだあとの状態
+	for name, tt := range map[string]struct {
+		order      domain.Order
+		want       [3]domain.OrderStatus
+		cancelErr  error
+		unfinished bool
+	}{
+		"pending": {
+			order: pending, want: [3]domain.OrderStatus{"confirmed", "rejected", "pending"},
+			cancelErr: domain.ErrNotConfirmed, unfinished: true,
+		},
+		"confirmed": {order: confirmed, want: [3]domain.OrderStatus{"confirmed", "confirmed", "confirmed"}},
+		"rejected": {
+			order: pending.Reject(), want: [3]domain.OrderStatus{"rejected", "rejected", "rejected"},
+			cancelErr: domain.ErrNotConfirmed,
+		},
+		"canceling": {
+			order: canceling, want: [3]domain.OrderStatus{"canceling", "canceling", "canceled"},
+			cancelErr: domain.ErrAlreadyCanceled, unfinished: true,
+		},
+		"canceled": {
+			order: canceled, want: [3]domain.OrderStatus{"canceled", "canceled", "canceled"},
+			cancelErr: domain.ErrAlreadyCanceled,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := [3]domain.OrderStatus{tt.order.Confirm().Status(), tt.order.Reject().Status(), tt.order.FinishCancel().Status()}
+			if got != tt.want || string(tt.order.Status()) != name {
+				t.Errorf("元 = %q, 進めたあと = %q, want %q", tt.order.Status(), got, tt.want)
+			}
+			if _, err := tt.order.Cancel(); !errors.Is(err, tt.cancelErr) {
+				t.Errorf("Cancel() error = %v, want %v", err, tt.cancelErr)
+			}
+			if got := tt.order.Unfinished(); got != tt.unfinished {
+				t.Errorf("Unfinished() = %v, want %v", got, tt.unfinished)
+			}
+		})
 	}
 }
 
 func TestReconstructOrder(t *testing.T) {
-	want, err := placeOrder(t, 2).Cancel()
-	if err != nil {
-		t.Fatal(err)
-	}
-	record := domain.OrderRecord{ID: "o1", ProductID: "p1", Quantity: 2, UnitPrice: 120, Status: domain.OrderCanceled}
+	want := placeOrder(t, 2).Reject()
+	record := domain.OrderRecord{ID: "o1", ProductID: "p1", Quantity: 2, UnitPrice: 120, Status: domain.OrderRejected}
 	if got, err := domain.ReconstructOrder(record); got != want || err != nil {
 		t.Errorf("ReconstructOrder() = %+v, %v, want %+v", got, err, want)
 	}
 
 	record.Status = "unknown"
-	_, err = domain.ReconstructOrder(record)
+	_, err := domain.ReconstructOrder(record)
 	if !errors.Is(err, domain.ErrCorruptedOrder) || errors.Is(err, domain.ErrInvalidOrder) {
 		t.Errorf("ReconstructOrder() error = %v, want %v", err, domain.ErrCorruptedOrder)
 	}

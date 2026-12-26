@@ -26,6 +26,7 @@ type orderHandler struct{ orders *usecase.Orders }
 
 func (h orderHandler) register(g *echo.Group) {
 	g.POST("", h.place)
+	g.GET("/:id", h.find)
 	g.POST("/:id/cancel", h.cancel)
 }
 
@@ -51,7 +52,15 @@ func (h orderHandler) place(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusCreated, newOrderResponse(order))
+	return c.JSON(statusOf(order, http.StatusCreated), newOrderResponse(order))
+}
+
+func (h orderHandler) find(c *echo.Context) error {
+	order, err := h.orders.Find(c.Request().Context(), c.Param("id"))
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, newOrderResponse(order))
 }
 
 func (h orderHandler) cancel(c *echo.Context) error {
@@ -59,7 +68,15 @@ func (h orderHandler) cancel(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, newOrderResponse(order))
+	return c.JSON(statusOf(order, http.StatusOK), newOrderResponse(order))
+}
+
+// statusOf は、まだ途中なら 202 を、終わっていれば done を返す。202 を受けた相手は、GET で結果を確かめる。
+func statusOf(order domain.Order, done int) int {
+	if order.Unfinished() {
+		return http.StatusAccepted
+	}
+	return done
 }
 
 func newOrderResponse(order domain.Order) orderResponse {

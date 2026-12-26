@@ -109,12 +109,14 @@ shared/
 
 ### 見本
 
-注文を作ると在庫を引き当て、取り消すと在庫を戻すAPIが入っています。保存先はメモリだけです。単価は、注文するときに価格サービスから取得します。何も指定しなければ、決まった価格を使います。
+注文（`ordering`）と在庫（`inventory`）の2つのモジュールが入っています。保存先はメモリだけです。単価は、注文するときに価格サービスから取得します。何も指定しなければ、決まった価格を使います。
 
 ```sh
 mise exec -- go run ./cmd/app
 curl --json '{"product_id":"sample","quantity":3}' localhost:8080/orders
+curl localhost:8080/orders/<id>
 curl -X POST localhost:8080/orders/<id>/cancel
+curl localhost:8080/stocks/sample
 ```
 
 価格サービスにつなぐときは、`-price-url`を渡します。`GET <URL>/prices?product_id=sample`に、`{"unit_price":120}`の形で答えるものを使えます。
@@ -123,17 +125,37 @@ curl -X POST localhost:8080/orders/<id>/cancel
 mise exec -- go run ./cmd/app -price-url http://localhost:8081
 ```
 
-外部のサービスは、`usecase.Store`の`InTx`の中では呼ばないでください。相手が遅い間、ほかの処理も待たせます。これは機械では止められません。
+外部のサービスとほかのモジュールは、`usecase.Store`の`InTx`の中では呼ばないでください。相手が遅い間、ほかの処理も待たせます。これは機械では止められません。
 
 自分の機能を1つ作ったら、見本は消してください。使わなくなった`adapter`は、`.go-arch-lint.yml`からも消します。
 
+### モジュールをまたぐ処理
+
+2つのモジュールのデータは、1つのトランザクションでは保存できません。途中で落ちても数が合うように、見本では次のようにしています。
+
+| 順番 | すること | ここで落ちたとき |
+| --- | --- | --- |
+| 1 | 注文を`pending`で保存する | 引き当てはまだない。続きから進める |
+| 2 | `inventory`に、注文の番号を付けて引き当てを頼む | もう一度頼む。同じ番号なので、引き当ては1回だけ |
+| 3 | 結果を保存する。引き当てたら`confirmed`、足りなければ`rejected` | もう一度頼むと、同じ答えが返る |
+
+取り消しも、`canceling`で保存する、在庫を戻す、`canceled`で保存する、の順です。途中の注文の続きは、`cmd/app`が起動したときと10秒ごとに`Resume`で進めます。
+
+まねするときは、次の3つを守ってください。機械では止められません。
+
+- **頼む前に保存する。** 先に頼むと、落ちたときに、頼んだことがどこにも残りません。
+- **頼まれる側は、同じ番号に同じ答えを返す。** 断ったことも保存します。保存しないと、断ったあとに在庫が増えたとき、やり直しで引き当ててしまいます。
+- **結果がわからないときは、エラーにせず途中の状態を返す。** 見本のAPIは202を返し、相手は`GET`で結果を確かめます。エラーを返すと、相手がもう一度注文して二重になります。
+
+つなぐコードは[cmd/app/connect.go](cmd/app/connect.go)にあります。エラーも相手の形に変えます。変え忘れると、断られた注文を、いつまでもやり直します。
+
 ### 保存先をDBに替えるとき
 
-- `usecase.Store`の約束は、コメントに書いてあります。特に、同時に動いても在庫を超えて売らないようにします。PostgreSQLの初期設定で`SELECT`と`UPDATE`を並べるだけでは守れません。在庫だけでなく、注文の行もロックします。
+- `usecase.Store`の約束は、コメントに書いてあります。特に、同時に動いても在庫を超えて売らないようにします。PostgreSQLの初期設定で`SELECT`と`UPDATE`を並べるだけでは守れません。注文、在庫、引き当てのどれも、読む行をロックします。まだない引き当ての行はロックできないので、番号に一意制約を付け、重なったら`usecase.ErrAlreadyExists`を返します。
 - 保存先のテストから`storetest.Run`を呼びます。業務ごとに分けるときも、フォルダ名は`usecase/<業務>/storetest`のように`storetest`にします。ほかの名前だと、lintが落ちます。`memory`と同じ確認が、本物のDBに対して動きます。DBが要るので、`//go:build integration`を付けます。
 - 保存した値は、`domain.ReconstructOrder`で注文に組み立て直します。`repository`とテスト以外で使うと、lintが落ちます。名前で見分けるので、組み立て直す関数の名前は`Reconstruct`で始めます。`domain.PlaceOrder`は、新しい注文を作るときだけ使います。
 - 接続は`cmd/app`の`run`で開き、`serve`から戻ったあとで閉じます。モジュールには、`ordering.Config`に項目を足して渡します。渡さなければ`memory`を使うようにすると、`cmd/app`のテストはDBなしで動きます。
-- 読むだけの処理は、`InTx`を使いません。行をロックして、書き込みと待ち合います。`usecase`に、読み取り用の小さなインターフェースを別に作ります。
+- 読むだけの処理は、`InTx`を使いません。行をロックして、書き込みと待ち合います。見本では`Store.ReadOrder`と`Store.ReadStock`です。
 - `SERIALIZABLE`でやり直すなら、回数は10回ほどにします。`storetest`は同時に30個動かすので、少ないと落ちます。
 - PostgreSQLは、NULや正しくないUTF-8を含む文字列をエラーにします。URLで受けた番号は、使える文字かどうかを先に確かめます。
 - 見つからないことは`usecase.ErrNotFound`で返します。ほかのエラーは、`%w`で包んで返します。中身は記録だけされ、相手には見えません。
@@ -142,7 +164,7 @@ mise exec -- go run ./cmd/app -price-url http://localhost:8081
 
 ポートは、次のように扱います。
 
-- **output port**: 保存先やほかのサービスなど、`usecase`から外を呼ぶときのインターフェースです。`usecase`に置き、`adapter`で実装します。見本では`usecase.Store`と`usecase.Tx`と`usecase.Prices`です。
+- **output port**: 保存先やほかのサービスなど、`usecase`から外を呼ぶときのインターフェースです。`usecase`に置き、`adapter`で実装します。見本の`ordering`では`Store`、`Tx`、`Prices`、`Inventory`です。`Inventory`だけは`adapter`ではなく、`cmd/app`でほかのモジュールにつなぎます。
 - **input port**: インターフェースは作りません。`restapi`は`usecase.Orders`を直接呼びます。外から内へのインポートなので、規則は守られます。実装が1つだけのインターフェースは、直す場所を増やすだけです。差し替えが必要になったら、使う側の`adapter`に作ります。
 - **Presenterへの出力**: `usecase`は結果を戻り値で返し、`restapi`がJSONに変えます。
 
@@ -164,7 +186,7 @@ HTTPのフレームワークは[Echo](https://echo.labstack.com/) v5です。知
 | --- | --- |
 | slogの出力形式やレベル、環境変数やフラグの読み込み、サーバーの起動と停止 | `cmd/app`。環境変数をほかで読むと、lintが落ちる。loggerは引数で渡す。`slog.Info`のように直接呼ぶと、lintが落ちる |
 | 全体のミドルウェア（リクエストID、アクセスログ、panicからの復帰、本文の大きさの上限） | `shared/httpserver/middleware.go` |
-| モジュールのまとめ | `cmd/app`の`newHandler`。`httpserver.New`にモジュールを渡す |
+| モジュールのまとめ | `cmd/app`の`newApp`。`httpserver.New`にモジュールを渡す |
 | 機能ごとのルートと処理 | `restapi/orders.go`のように、機能ごとに1ファイル。`register`でルートを登録し、`RegisterRoutes`で呼ぶ |
 | 業務のエラーをHTTPの状態に変える処理 | モジュールの`restapi/errors.go`。`httpserver.MapErrors`で`Group`に付ける。各処理は`return err`だけでよい。記録はアクセスログが行う |
 | 認証 | トークンの取り出しは`shared/httpserver`のミドルウェア。確認の方法は、認証のモジュールか外部のサービスを、`cmd/app`でつなぐ |

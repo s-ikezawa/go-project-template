@@ -1,3 +1,4 @@
+// Package domain は、在庫と引き当ての業務の決まりを持つ。通信や保存の方法は知らない。
 package domain
 
 import (
@@ -34,17 +35,17 @@ func (s Stock) ProductID() string { return s.productID }
 // Available は、引き当てられる数を返す。
 func (s Stock) Available() int { return s.available }
 
-// Reserve は、注文の数を引き当てた在庫を返す。
-func (s Stock) Reserve(o Order) (Stock, error) {
-	if o.Quantity() > s.available {
-		return Stock{}, fmt.Errorf("%w: requested %d, available %d", ErrInsufficientStock, o.Quantity(), s.available)
+// Reserve は、引き当てた分を減らした在庫を返す。
+func (s Stock) Reserve(r Reservation) (Stock, error) {
+	if r.Quantity() > s.available {
+		return Stock{}, fmt.Errorf("%w: requested %d, available %d", ErrInsufficientStock, r.Quantity(), s.available)
 	}
-	s.available -= o.Quantity()
+	s.available -= r.Quantity()
 	return s, nil
 }
 
-// Release は、注文の数を戻した在庫を返す。
-func (s Stock) Release(o Order) Stock {
-	s.available += o.Quantity()
+// Release は、引き当てた分を戻した在庫を返す。
+func (s Stock) Release(r Reservation) Stock {
+	s.available += r.Quantity()
 	return s
 }

@@ -1,4 +1,4 @@
-// Package domain は、注文と在庫の業務の決まりを持つ。通信や保存の方法は知らない。
+// Package domain は、注文の業務の決まりを持つ。通信や保存の方法は知らない。
 package domain
 
 import (
@@ -8,8 +8,10 @@ import (
 
 // 注文の決まりに反したときのエラー。
 var (
-	ErrInvalidOrder    = errors.New("invalid order")
-	ErrAlreadyCanceled = errors.New("order already canceled")
+	ErrInvalidOrder      = errors.New("invalid order")
+	ErrInsufficientStock = errors.New("insufficient stock")
+	ErrNotConfirmed      = errors.New("order not confirmed")
+	ErrAlreadyCanceled   = errors.New("order already canceled")
 )
 
 // ErrCorruptedOrder は、注文の番号や単価、保存されていた値が正しくないことを表す。相手の入力の間違いではない。
@@ -30,9 +32,22 @@ func (InvalidOrderError) Unwrap() error { return ErrInvalidOrder }
 // OrderStatus は、注文の状態を表す。
 type OrderStatus string
 
-// 注文の状態。取り消した注文は、元に戻せない。
+// 注文の状態。在庫はほかのモジュールが持つので、1回の保存では終わらない。頼む前の状態を先に保存し、結果を受けて進める。
+//
+//	pending ─→ confirmed ─→ canceling ─→ canceled
+//	       └─→ rejected
+//
+// pending と canceling は途中の状態。プログラムが落ちてここで止まっても、あとから続きを進められる。
 const (
-	OrderPlaced   OrderStatus = "placed"
+	// OrderPending は、在庫の引き当てを待っている。
+	OrderPending OrderStatus = "pending"
+	// OrderConfirmed は、在庫を引き当てて、注文が決まった。
+	OrderConfirmed OrderStatus = "confirmed"
+	// OrderRejected は、在庫が足りず、注文を断った。
+	OrderRejected OrderStatus = "rejected"
+	// OrderCanceling は、取り消しを受け、在庫を戻すのを待っている。
+	OrderCanceling OrderStatus = "canceling"
+	// OrderCanceled は、在庫を戻し、取り消しが終わった。
 	OrderCanceled OrderStatus = "canceled"
 )
 
@@ -61,7 +76,7 @@ type Order struct {
 	status    OrderStatus
 }
 
-// PlaceOrder は、新しい注文を作る。単価は、注文したときの円の金額で、あとから変わらない。
+// PlaceOrder は、在庫の引き当てを待つ、新しい注文を作る。単価は、注文したときの円の金額で、あとから変わらない。
 func PlaceOrder(id string, item Item, unitPrice int) (Order, error) {
 	if id == "" || item == (Item{}) {
 		return Order{}, fmt.Errorf("%w: id and item are required", ErrCorruptedOrder)
@@ -69,7 +84,7 @@ func PlaceOrder(id string, item Item, unitPrice int) (Order, error) {
 	if unitPrice < 0 {
 		return Order{}, fmt.Errorf("%w: unit price must not be negative, got %d", ErrCorruptedOrder, unitPrice)
 	}
-	return Order{id: id, item: item, unitPrice: unitPrice, status: OrderPlaced}, nil
+	return Order{id: id, item: item, unitPrice: unitPrice, status: OrderPending}, nil
 }
 
 // OrderRecord は、保存する注文の値。
@@ -85,7 +100,7 @@ type OrderRecord struct {
 // 新しい注文の決まりは確かめない。あとから決まりを厳しくしても、前の注文を読める。
 func ReconstructOrder(r OrderRecord) (Order, error) {
 	switch r.Status {
-	case OrderPlaced, OrderCanceled:
+	case OrderPending, OrderConfirmed, OrderRejected, OrderCanceling, OrderCanceled:
 	default:
 		return Order{}, fmt.Errorf("%w: id %q, status %q", ErrCorruptedOrder, r.ID, r.Status)
 	}
@@ -112,11 +127,35 @@ func (o Order) UnitPrice() int { return o.unitPrice }
 // Status は、注文の状態を返す。
 func (o Order) Status() OrderStatus { return o.status }
 
-// Cancel は、取り消した注文を返す。
-func (o Order) Cancel() (Order, error) {
-	if o.status == OrderCanceled {
-		return Order{}, ErrAlreadyCanceled
+// Unfinished は、続きを進める必要があるかどうかを返す。
+func (o Order) Unfinished() bool { return o.status == OrderPending || o.status == OrderCanceling }
+
+// Confirm は、在庫を引き当てたあとの注文を返す。
+// 同じ注文を2つの処理が同時に進めることがあるので、先に進んだ注文は変えない。Reject と FinishCancel も同じ。
+func (o Order) Confirm() Order { return o.advance(OrderPending, OrderConfirmed) }
+
+// Reject は、在庫が足りずに断った注文を返す。
+func (o Order) Reject() Order { return o.advance(OrderPending, OrderRejected) }
+
+// FinishCancel は、在庫を戻したあとの注文を返す。
+func (o Order) FinishCancel() Order { return o.advance(OrderCanceling, OrderCanceled) }
+
+func (o Order) advance(from, to OrderStatus) Order {
+	if o.status == from {
+		o.status = to
 	}
-	o.status = OrderCanceled
-	return o, nil
+	return o
+}
+
+// Cancel は、取り消しを受けた注文を返す。在庫を戻したら FinishCancel で終える。
+func (o Order) Cancel() (Order, error) {
+	switch o.status {
+	case OrderConfirmed:
+		o.status = OrderCanceling
+		return o, nil
+	case OrderCanceling, OrderCanceled:
+		return Order{}, ErrAlreadyCanceled
+	case OrderPending, OrderRejected:
+	}
+	return Order{}, ErrNotConfirmed
 }
