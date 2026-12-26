@@ -92,16 +92,23 @@ mkdir -p "$deps/modules/one/testdata/bridge" "$deps/modules/two"
 printf 'module example.com/deps\n' >"$deps/go.mod"
 printf 'package two\n' >"$deps/modules/two/two.go"
 printf 'package bridge\n\nimport _ "example.com/deps/modules/two"\n' >"$deps/modules/one/testdata/bridge/bridge.go"
-printf 'package one\n' >"$deps/modules/one/one.go"
+# 今の OS では使わないファイルだけのパッケージや、cgo も、正しいコードとして通す
+printf '//go:build someday\n\npackage one\n\n/*\nconst int x = 1;\n*/\nimport "C"\n\nimport _ "example.com/deps/modules/one/sub"\n\nvar _ = "example.com/deps/modules/two"\n' >"$deps/modules/one/one.go"
 if ! scripts/check-module-deps.sh "$deps"; then
 	echo 'check-module-deps.sh が、正しいコードを止めました' >&2
 	exit 1
 fi
-printf 'package one\n\nimport _ "example.com/deps/modules/one/testdata/bridge"\n' >"$deps/modules/one/one_test.go"
-if scripts/check-module-deps.sh "$deps" 2>/dev/null; then
-	echo 'ほかのモジュールを間接に使う違反が、check-module-deps.sh を通りました' >&2
-	exit 1
-fi
+deps_fail() {
+	printf '%spackage one\n\nimport _ "example.com/deps/%s"\n' "$2" "$3" >"$deps/modules/one/$1"
+	if scripts/check-module-deps.sh "$deps" 2>/dev/null; then
+		echo "check-module-deps.sh を、違反が通りました: $1 → $3" >&2
+		exit 1
+	fi
+	rm "$deps/modules/one/$1"
+}
+deps_fail one_test.go '' modules/one/testdata/bridge
+deps_fail one_tag.go $'//go:build someday\n\n' modules/two
+deps_fail one_link.go '' other/two
 
 # 指摘の件数を省かせない。終了コードは、違反があるので必ず失敗になる。落ちた理由は、下で1件ずつ確かめる
 layers=$(cd "$tmp/layers" && go-arch-lint check --output-color=false --max-warnings 32768 2>&1) || true

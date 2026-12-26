@@ -45,7 +45,8 @@ components:
   priceapi: { in: modules/*/internal/adapter/gateway/priceapi/** }
   # 道具が生成したコード
   gen: { in: modules/*/internal/gen/** }
-  # 業務を知らない共通の部品。業務の型を置く場所にならないように、1つずつ書く
+  # 業務を知らない共通の部品。業務の型や出来事は置かない。モジュールどうしがそれを通してつながり、
+  # 片方の都合で両方が変わる。中身が業務のものかは機械では見分けられない
   httpserver: { in: shared/httpserver }
   vendor: { in: vendor/** }
 # 自分の名前も書く。書かないと、同じフォルダの package x_test から x をインポートできない
