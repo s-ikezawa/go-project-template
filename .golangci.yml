@@ -305,7 +305,7 @@ linters:
         # internal/domain/member のように分けても効くように、パッケージの場所で見分ける
         - pattern: ^(\w+\.)+Reconstruct([A-Z]\w*)?$
           pkg: /internal/domain(/|$)
-          msg: repository だけが使う。新しく作るときは domain.PlaceOrder などを使う
+          msg: repository だけが使う。新しく作るときは、決まりを確かめて作る domain の関数を使う
         - pattern: ^(os\.(Getenv|LookupEnv|Environ|ExpandEnv)|syscall\.(Getenv|Environ))$
           msg: 環境変数は cmd で読み、必要な値を引数で渡す
         - pattern: ^log\.((Print|Fatal|Panic)(f|ln)?|Default|New|Output)$

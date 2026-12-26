@@ -18,6 +18,10 @@ export OLD NEW
 go mod edit -module "$NEW"
 
 files=$(scripts/go-files.sh)
+# 生成コードは検査しないので一覧にないが、名前は変える。生成の設定に名前が書いてあれば、それは手で直す
+for gen in modules/*/internal/gen; do
+	if [[ -d "$gen" ]]; then files+=$'\n'$(find "$gen" -name '*.go' ! -type d); fi
+done
 while IFS= read -r file; do
 	# 名前が途中まで同じ、別のモジュールは変えない
 	if [[ -n "$file" ]]; then perl -pi -e 's{"\Q$ENV{OLD}\E(?=["/])}{"$ENV{NEW}}g' "$file"; fi

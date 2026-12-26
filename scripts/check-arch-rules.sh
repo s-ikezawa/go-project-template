@@ -83,6 +83,11 @@ done
 for to in ${shared[@]+"${shared[@]}"}; do
 	for from in "$inside/domain" "$inside/usecase" "$inside/gen/bad"; do violate "$from" "$to"; done
 done
+if [[ -d shared/httpserver ]]; then
+	for from in ${adapters[@]+"${adapters[@]}"}; do
+		if [[ "$from" != */controller/* ]]; then violate "$from" shared/httpserver; fi
+	done
+fi
 
 find "$tmp" -name '*.go' -exec env MODULE="$module" perl -pi -e 's/\bMODULE\b/$ENV{MODULE}/' {} +
 
@@ -93,7 +98,7 @@ printf 'module example.com/deps\n' >"$deps/go.mod"
 printf 'package two\n' >"$deps/modules/two/two.go"
 printf 'package bridge\n\nimport _ "example.com/deps/modules/two"\n' >"$deps/modules/one/testdata/bridge/bridge.go"
 # 今の OS では使わないファイルだけのパッケージや、cgo も、正しいコードとして通す
-printf '//go:build someday\n\npackage one\n\n/*\nconst int x = 1;\n*/\nimport "C"\n\nimport _ "example.com/deps/modules/one/sub"\n\nvar _ = "example.com/deps/modules/two"\n' >"$deps/modules/one/one.go"
+printf '//go:build someday\n\npackage one\n\n/*\nconst int x = 1;\n*/\nimport "C"\n\nimport _ "example.com/deps/modules/one/sub"\n' >"$deps/modules/one/one.go"
 if ! scripts/check-module-deps.sh "$deps"; then
 	echo 'check-module-deps.sh が、正しいコードを止めました' >&2
 	exit 1
@@ -109,6 +114,7 @@ deps_fail() {
 deps_fail one_test.go '' modules/one/testdata/bridge
 deps_fail one_tag.go $'//go:build someday\n\n' modules/two
 deps_fail one_link.go '' other/two
+deps_fail one_comment.go $'/*\n */' modules/two
 
 # 指摘の件数を省かせない。終了コードは、違反があるので必ず失敗になる。落ちた理由は、下で1件ずつ確かめる
 layers=$(cd "$tmp/layers" && go-arch-lint check --output-color=false --max-warnings 32768 2>&1) || true
