@@ -2,7 +2,20 @@
 
 AIが迷わずに書ける、Goのプロジェクトのテンプレートです。規約を文章で頼む代わりに、守られていないコードを機械が止めます。
 
+## 構成を選ぶ
+
+フォルダの構成ごとに、ブランチを分けています。どれも、`main`の検査の上に、構成を守らせる規則と、小さな見本を足したものです。
+
+| ブランチ | 構成 |
+| --- | --- |
+| `main` | 構成を決めない。どのブランチにも共通する検査だけ |
+| [`arch/clean`](https://github.com/s-ikezawa/go-project-template/tree/arch/clean) | クリーンアーキテクチャ。REST APIの見本付き |
+
+`main`以外から始めるときは、そのブランチのREADMEの「使い方」に従ってください。GitHubの「Use this template」は、ふつうは`main`だけを写します。
+
 ## 使い方
+
+`main`から始めるときの手順です。
 
 [mise](https://mise.jdx.dev/)が必要です。Goやgolangci-lintなどの道具は、miseが決まった版を入れます。テストの`-race`には、Cコンパイラーも要ります（macOSならXcode Command Line Tools）。
 
@@ -40,6 +53,9 @@ CIは入っていません。このテンプレートから作ったプロジェ
 | `mise run lint` | Goのコードを検査する |
 | `mise run test` | テストをすべて、順番を入れ替えて動かす。CI向け |
 | `mise run test:cached` | 変わったパッケージのテストだけ動かす。コミットの前に動くもの |
+| `mise run vuln` | 使っているライブラリとGoに、既知の脆弱性がないか調べる。CI向け |
+
+`mise run vuln`は、コミットの前には動きません。脆弱性の情報をネットワークから取るうえ、コードを変えていなくても、新しい脆弱性が見つかると落ちるからです。プロジェクトのCIで、プッシュのときと、1日1回などの決まった時刻に動かしてください。落ちたら、出力の`Fixed in`の版に上げます。
 
 時間のかかるテストや、外部のサービスが要るテストには、ファイルの先頭に`//go:build integration`を付けます。lintの対象にはなりますが、上のコマンドでは動きません。動かすときは`mise exec -- go test -tags integration ./...`を使います。`e2e`や`ignore`などのほかのタグは、検査されなくなるので使えません。タグを増やすときは、`.golangci.yml`の`build-tags`と`scripts/check-forbidden.sh`の`tags`の両方に足してください。
 
