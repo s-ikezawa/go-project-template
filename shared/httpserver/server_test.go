@@ -21,7 +21,11 @@ import (
 // route は、POST /orders で動く処理。
 type route func(c *echo.Context) error
 
-func (r route) RegisterRoutes(e *echo.Echo) { e.POST("/orders", echo.HandlerFunc(r)) }
+// RegisterRoutes は、モジュールと同じように Group を使う。
+func (r route) RegisterRoutes(e *echo.Echo) {
+	noErrors := func(error) (int, string, bool) { return 0, "", false }
+	e.Group("/orders", httpserver.MapErrors(noErrors)).POST("", echo.HandlerFunc(r))
+}
 
 func bind(c *echo.Context) error {
 	var target struct{ ProductID string }
@@ -138,14 +142,30 @@ func TestRequestHasDeadline(t *testing.T) {
 }
 
 // 同じ道を2つのモジュールが登録したら、起動できないことを確かめる。
-func TestDuplicateRoutePanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("New() が panic しない")
-		}
-	}()
-	httpserver.New(slog.New(slog.DiscardHandler), route(bind), route(bind))
+func TestOverlappingRoutesPanic(t *testing.T) {
+	for name, tt := range map[string]struct {
+		paths []string
+		want  bool
+	}{
+		"同じ道":       {paths: []string{"/items/:id", "/items/:id"}, want: true},
+		"名前だけ違う":    {paths: []string{"/items/:id/x", "/items/:item_id/x"}, want: true},
+		"決まった名前と番号": {paths: []string{"/items/:id", "/items/latest"}},
+		"続きが違う":     {paths: []string{"/items/:id", "/items/:item_id/x"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if got := recover() != nil; got != tt.want {
+					t.Errorf("panic した = %v, want %v", got, tt.want)
+				}
+			}()
+			httpserver.New(slog.New(slog.DiscardHandler), pathRoute(tt.paths[0]), pathRoute(tt.paths[1]))
+		})
+	}
 }
+
+type pathRoute string
+
+func (r pathRoute) RegisterRoutes(e *echo.Echo) { e.GET(string(r), bind) }
 
 type paramRoute func(c *echo.Context) error
 

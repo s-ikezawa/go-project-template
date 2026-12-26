@@ -28,6 +28,8 @@ type fakeStore struct {
 	failAfter int
 	// unreadable は、読むと失敗する注文の番号
 	unreadable string
+	// stuck なら、一覧の返事をしない
+	stuck bool
 }
 
 func (s *fakeStore) InTx(ctx context.Context, fn func(context.Context, usecase.Tx) error) error {
@@ -58,7 +60,11 @@ func (s *fakeStore) SaveOrder(_ context.Context, order domain.Order) error {
 	return nil
 }
 
-func (s *fakeStore) UnfinishedIDs(_ context.Context, after string, limit int) ([]string, error) {
+func (s *fakeStore) UnfinishedIDs(ctx context.Context, after string, limit int) ([]string, error) {
+	if s.stuck {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	var ids []string
 	for id, order := range s.orders {
 		if order.Unfinished() && id > after {
@@ -326,4 +332,51 @@ func (f *fixture) wantOnlyUnfinished(t *testing.T, id string) {
 	if got := f.logs.String(); strings.Count(got, "level=ERROR") != 1 || !strings.Contains(got, "order_id="+id) {
 		t.Errorf("ログ = %s", got)
 	}
+}
+
+// 返事を待つ間に、ほかの処理が確定と取り消しまで進めても、古い注文で上書きしないことを確かめる。
+// 上書きすると、在庫は戻ったのに注文は確定になり、売りすぎる。
+func TestStaleOrderIsNotSaved(t *testing.T) {
+	f := newFixture(fakePrices{})
+	f.placePending(t, 1)
+	f.inventory.err = nil
+	first := true
+	f.inventory.before = func(ctx context.Context, id string) error {
+		if first {
+			first = false
+			if err := f.orders.Resume(ctx); err != nil {
+				t.Error(err)
+			}
+			if _, err := f.orders.Cancel(ctx, id); err != nil {
+				t.Error(err)
+			}
+		}
+		return nil
+	}
+	f.resume(t)
+	if got := f.store.orders["o001"].Status(); got != domain.OrderCanceled {
+		t.Errorf("注文 = %q, want %q", got, domain.OrderCanceled)
+	}
+}
+
+// 在庫が panic しても、保存した注文を途中の状態で返すことを確かめる。エラーにすると、相手がもう一度注文する。
+func TestPlaceSurvivesPanic(t *testing.T) {
+	f := newFixture(fakePrices{})
+	f.inventory.before = func(context.Context, string) error { panic("bug") }
+	order, err := f.orders.Place(t.Context(), "p1", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wantStatus(t, order, domain.OrderPending)
+	f.wantOnlyUnfinished(t, order.ID())
+}
+
+func TestResumeGivesUpListing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(fakePrices{})
+		f.store.stuck = true
+		if err := f.orders.Resume(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Resume() error = %v, want %v", err, context.DeadlineExceeded)
+		}
+	})
 }

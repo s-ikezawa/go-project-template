@@ -35,6 +35,8 @@ func TestNewItem(t *testing.T) {
 		"商品がない":  {quantity: 1, want: domain.ErrInvalidOrder},
 		"数が0":    {productID: "p1", want: domain.ErrInvalidOrder},
 		"数がマイナス": {productID: "p1", quantity: -1, want: domain.ErrInvalidOrder},
+		"数が上限":   {productID: "p1", quantity: 10_000},
+		"数が多すぎる": {productID: "p1", quantity: 10_001, want: domain.ErrInvalidOrder},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

@@ -22,7 +22,7 @@ type Store interface {
 	//
 	// やり直す実装のために、fn は何度呼ばれても同じ結果になるように書く。外部のサービスは fn の中で呼ばない。
 	InTx(ctx context.Context, fn func(ctx context.Context, tx Tx) error) error
-	// ReadOrder は、見せるための注文を返す。ロックしないので、書き込みを待たせない。なければ ErrNotFound を返す。
+	// ReadOrder は、見せるための注文を返す。DB では、書き込みを待たせないようにロックせずに読む（storetest は確かめない）。なければ ErrNotFound を返す。
 	ReadOrder(ctx context.Context, id string) (domain.Order, error)
 	// UnfinishedIDs は、Unfinished が true の注文のうち、番号が after より大きいものを、小さい順に limit 件まで返す。
 	UnfinishedIDs(ctx context.Context, after string, limit int) ([]string, error)

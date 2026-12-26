@@ -4,6 +4,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // 注文の決まりに反したときのエラー。
@@ -51,6 +52,16 @@ const (
 	OrderCanceled OrderStatus = "canceled"
 )
 
+// OrderStatuses は、すべての状態を返す。状態を足したら、ここにも足す。忘れると、保存した注文を ReconstructOrder が読めない。
+// storetest は、この一覧を使って、保存先がどの状態も扱えることを確かめる。
+func OrderStatuses() []OrderStatus {
+	return []OrderStatus{OrderPending, OrderConfirmed, OrderRejected, OrderCanceling, OrderCanceled}
+}
+
+// maxQuantity は、1回に注文できる数の上限。受けた数は在庫のモジュールにも渡すので、どこかで扱えない大きさになると、
+// 引き当てに失敗し続け、注文が途中のまま残る。
+const maxQuantity = 10_000
+
 // Item は、注文する商品と数を表す。
 type Item struct {
 	productID string
@@ -64,6 +75,9 @@ func NewItem(productID string, quantity int) (Item, error) {
 	}
 	if quantity <= 0 {
 		return Item{}, invalidOrder("quantity must be positive, got %d", quantity)
+	}
+	if quantity > maxQuantity {
+		return Item{}, invalidOrder("quantity must be at most %d, got %d", maxQuantity, quantity)
 	}
 	return Item{productID: productID, quantity: quantity}, nil
 }
@@ -99,9 +113,7 @@ type OrderRecord struct {
 // ReconstructOrder は、保存した値から注文を組み立て直す。repository だけが使う。取り消した注文を元に戻す操作ではない。
 // 新しい注文の決まりは確かめない。あとから決まりを厳しくしても、前の注文を読める。
 func ReconstructOrder(r OrderRecord) (Order, error) {
-	switch r.Status {
-	case OrderPending, OrderConfirmed, OrderRejected, OrderCanceling, OrderCanceled:
-	default:
+	if !slices.Contains(OrderStatuses(), r.Status) {
 		return Order{}, fmt.Errorf("%w: id %q, status %q", ErrCorruptedOrder, r.ID, r.Status)
 	}
 	return Order{
@@ -128,7 +140,14 @@ func (o Order) UnitPrice() int { return o.unitPrice }
 func (o Order) Status() OrderStatus { return o.status }
 
 // Unfinished は、続きを進める必要があるかどうかを返す。
-func (o Order) Unfinished() bool { return o.status == OrderPending || o.status == OrderCanceling }
+func (o Order) Unfinished() bool {
+	switch o.status {
+	case OrderPending, OrderCanceling:
+		return true
+	case OrderConfirmed, OrderRejected, OrderCanceled:
+	}
+	return false
+}
 
 // Confirm は、在庫を引き当てたあとの注文を返す。
 // 同じ注文を2つの処理が同時に進めることがあるので、先に進んだ注文は変えない。Reject と FinishCancel も同じ。

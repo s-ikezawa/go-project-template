@@ -118,37 +118,46 @@ func (u *Orders) unfinishedIDs(ctx context.Context, after string) ([]string, err
 func (u *Orders) resume(ctx context.Context, id string) {
 	ctx, cancel := context.WithTimeout(ctx, resumeTimeout)
 	defer cancel()
-	// HTTP の要求と違い、ここの panic はだれも受け止めない。放っておくと、1件のために全体が落ち、再起動してもまた落ちる
+	u.guard(ctx, id, func() error {
+		order, err := u.Find(ctx, id)
+		if err == nil {
+			u.tryAdvance(ctx, order)
+		}
+		return err
+	})
+}
+
+// tryAdvance は、注文の続きを進める。進められなければ、理由を記録して、元の注文を返す。
+func (u *Orders) tryAdvance(ctx context.Context, order domain.Order) domain.Order {
+	result := order
+	u.guard(ctx, order.ID(), func() error {
+		next, err := u.advance(ctx, order)
+		if err == nil {
+			result = next
+		}
+		return err
+	})
+	return result
+}
+
+// guard は、f を動かし、注文が途中で止まった理由を記録する。panic もここで受け止める。注文は保存してあるので、
+// あとから続きを進められる。放っておくと、受けた注文を失敗と答えたり、裏で動く Resume がプログラムごと落としたりする。
+func (u *Orders) guard(ctx context.Context, id string, f func() error) {
 	defer func() {
 		if r := recover(); r != nil {
 			u.deps.Logger.ErrorContext(ctx, "order left unfinished", "order_id", id, "panic", r, "stack", string(debug.Stack()))
 		}
 	}()
-	order, err := u.Find(ctx, id)
-	if err != nil {
-		u.logUnfinished(ctx, id, err)
+	err := f()
+	if err == nil {
 		return
 	}
-	u.tryAdvance(ctx, order)
-}
-
-// logUnfinished は、注文が途中で止まった理由を記録する。相手が切ったときや、プログラムを止めるときの中断は、失敗ではない。
-func (u *Orders) logUnfinished(ctx context.Context, id string, err error) {
 	level := slog.LevelError
+	// 相手が切ったときや、プログラムを止めるときの中断は、失敗ではない
 	if errors.Is(ctx.Err(), context.Canceled) {
 		level = slog.LevelInfo
 	}
 	u.deps.Logger.Log(ctx, level, "order left unfinished", "order_id", id, "error", err)
-}
-
-// tryAdvance は、注文の続きを進める。進められなければ、理由を記録して、元の注文を返す。
-func (u *Orders) tryAdvance(ctx context.Context, order domain.Order) domain.Order {
-	next, err := u.advance(ctx, order)
-	if err != nil {
-		u.logUnfinished(ctx, order.ID(), err)
-		return order
-	}
-	return next
 }
 
 // advance は、ほかのモジュールに頼み、その結果を注文に保存する。InTx の中では頼まない。相手が遅い間、ほかの注文も待たせる。

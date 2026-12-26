@@ -35,10 +35,8 @@ func Run(t *testing.T, newStore func(t *testing.T) usecase.Store) {
 }
 
 func savesAndLoads(t *testing.T, store usecase.Store) {
-	pending := newOrder(t, "o1")
-	confirmed := pending.Confirm()
-	canceling := cancel(t, confirmed)
-	for _, order := range []domain.Order{pending, pending.Reject(), confirmed, canceling, canceling.FinishCancel()} {
+	for _, status := range domain.OrderStatuses() {
+		order := newOrderIn(t, "o1", status)
 		saveAll(t, store, order)
 		if got, err := load(t, store, "o1"); got != order || err != nil {
 			t.Errorf("Order() = %+v, %v, want %+v", got, err, order)
@@ -165,10 +163,18 @@ func serializesCancel(t *testing.T, store usecase.Store) {
 }
 
 func listsUnfinished(t *testing.T, store usecase.Store) {
-	canceling := cancel(t, newOrder(t, "o3").Confirm())
+	// 状態を足したときに、SQL の条件に書き忘れると、その状態の注文がずっと進まない
+	for _, status := range domain.OrderStatuses() {
+		order := newOrderIn(t, "o0", status)
+		saveAll(t, store, order)
+		got, err := store.UnfinishedIDs(t.Context(), "", 10)
+		if listed := slices.Contains(got, "o0"); listed != order.Unfinished() || err != nil {
+			t.Errorf("%q の注文が UnfinishedIDs() にある = %v, %v, want %v", status, listed, err, order.Unfinished())
+		}
+	}
 	saveAll(t, store,
-		newOrder(t, "o5"), newOrder(t, "o1"), canceling, newOrder(t, "o7"),
-		newOrder(t, "o2").Confirm(), newOrder(t, "o4").Reject(), cancel(t, newOrder(t, "o6").Confirm()).FinishCancel(),
+		newOrderIn(t, "o0", domain.OrderCanceled), newOrder(t, "o5"), newOrder(t, "o1"),
+		newOrderIn(t, "o3", domain.OrderCanceling), newOrder(t, "o7"), newOrder(t, "o2").Confirm(),
 	)
 	for _, tt := range []struct {
 		after string
@@ -243,11 +249,14 @@ func newOrder(t *testing.T, id string) domain.Order {
 	return order
 }
 
-func cancel(t *testing.T, order domain.Order) domain.Order {
+// newOrderIn は、指定した状態の注文を作る。
+func newOrderIn(t *testing.T, id string, status domain.OrderStatus) domain.Order {
 	t.Helper()
-	canceling, err := order.Cancel()
+	order, err := domain.ReconstructOrder(domain.OrderRecord{
+		ID: id, ProductID: "p1", Quantity: 3, UnitPrice: 120, Status: status,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return canceling
+	return order
 }
