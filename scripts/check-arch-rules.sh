@@ -9,7 +9,7 @@
 #   ok*.go は、止まってはいけないコード。1件でも指摘が出たら失敗する
 # そのほかの bad*.go には、違反するインポートを1つだけ書く。MODULE は、go.mod のモジュール名に置き換わる。
 # adapter とモジュールをインポートする違反は、今あるものから作るので、足しても書き足さなくてよい。
-# モジュールの中身の規則は、どのモジュールにも同じものが効くので、sample という架空のモジュールで確かめる
+# モジュールの中身の規則は、どのモジュールにも同じものが効くので、zz_sample という架空のモジュールで確かめる
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -39,32 +39,35 @@ while IFS= read -r file; do
 done < <(find "$tmp/std" -name '*.go')
 
 # フォルダがないと、その component もないと見なされ、規則を緩めてもインポートが止まってしまう
-inside=modules/sample/internal
+inside=modules/zz_sample/internal
 mkdir -p "$tmp/layers/cmd/app" "$tmp/layers/$inside/gen/db"
 
 # 使い方: violate フォルダ インポートするフォルダ
 violate() {
-	local name
-	name=$(tr / _ <<<"$2")
-	mkdir -p "$tmp/layers/$1" "$tmp/layers/$2"
-	printf 'package bad\n\nimport _ "MODULE/%s"\n' "$2" | tee "$tmp/layers/$1/bad_$name.go" >"$tmp/layers/$1/bad_${name}_test.go"
+	local name=${2//\//_}
+	for file in "bad_$name.go" "bad_${name}_test.go"; do
+		printf 'package bad\n\nimport _ "MODULE/%s"\n' "$2" >"$tmp/layers/$1/$file"
+	done
 }
 
 adapters=()
 while IFS= read -r dir; do
 	if [[ -n "$dir" ]]; then adapters+=("$inside/adapter/$dir"); fi
 done < <(for dir in modules/*/internal/adapter/*/*/; do
-	if [[ -d "$dir" ]]; then echo "${dir#modules/*/internal/adapter/}"; fi
+	if [[ -d "$dir" && "$dir" != */testdata/* ]]; then echo "${dir#modules/*/internal/adapter/}"; fi
 done | sed 's|/$||' | sort -u)
 modules=()
 for dir in modules/*/; do
-	if [[ -d "$dir" ]]; then modules+=("${dir%/}"); fi
+	if [[ -d "$dir" && "$dir" != */testdata/* ]]; then modules+=("${dir%/}"); fi
 done
 shared=()
 for dir in shared/*/; do
-	if [[ -d "$dir" ]]; then shared+=("${dir%/}"); fi
+	if [[ -d "$dir" && "$dir" != */testdata/* ]]; then shared+=("${dir%/}"); fi
 done
 
+for dir in "$inside/domain" "$inside/usecase" "$inside/gen/bad" ${adapters[@]+"${adapters[@]}"} ${shared[@]+"${shared[@]}"} ${modules[@]+"${modules[@]}"}; do
+	mkdir -p "$tmp/layers/$dir"
+done
 for from in ${adapters[@]+"${adapters[@]}"} ${shared[@]+"${shared[@]}"} ${modules[@]+"${modules[@]}"}; do violate "$from" cmd/app; done
 for to in ${adapters[@]+"${adapters[@]}"}; do
 	for from in "$inside/domain" "$inside/usecase" "$inside/gen/bad" "${adapters[@]}"; do
@@ -101,7 +104,7 @@ if scripts/check-module-deps.sh "$deps" 2>/dev/null; then
 fi
 
 # 指摘の件数を省かせない。終了コードは、違反があるので必ず失敗になる。落ちた理由は、下で1件ずつ確かめる
-layers=$(cd "$tmp/layers" && go-arch-lint check --output-color=false --max-warnings 10000 2>&1) || true
+layers=$(cd "$tmp/layers" && go-arch-lint check --output-color=false --max-warnings 32768 2>&1) || true
 # --enable-only は付けない。付けると、.golangci.yml で depguard を外しても気づけない
 std=$(cd "$tmp/std" && golangci-lint run --output.text.print-issued-lines=false 2>&1) || true
 

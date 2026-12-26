@@ -4,7 +4,7 @@ package storetest
 import (
 	"testing"
 
-	"MODULE/modules/sample/internal/domain/member"
+	"MODULE/modules/zz_sample/internal/domain/member"
 )
 
 // Run は、保存先を確かめる。

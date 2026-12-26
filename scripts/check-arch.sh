@@ -10,6 +10,24 @@ if [[ "$PWD/" == */testdata/* ]]; then
 	exit 1
 fi
 
+# 設定に書ける場所の形を決める。同じフォルダに2つの component が当たると、go-arch-lint は片方だけを選び、もう片方の規則は
+# 黙って効かなくなる。どちらが選ばれるかは、ファイルの数で変わることがある
+name='[A-Za-z0-9_.-]+'
+shapes="cmd/\*\*|vendor/\*\*|shared/$name|modules/$name|modules/\*/internal/(domain|usecase|gen)/\*\*"
+shapes+="|modules/\*/internal/adapter/(controller|repository|gateway)/$name/\*\*"
+places=$(tr -d \"\' <.go-arch-lint.yml | sed -n 's/#.*//; s/.*[{ ]in:[[:space:]]*\(.*\)/\1/p' | sed 's/[[:space:]}]*$//; s/^$/in: のあとで改行しています/')
+wrong=$(grep -vxE "$shapes" <<<"$places" || true)
+if [[ -n "$wrong" ]]; then
+	printf '%s\n\n' "$wrong" >&2
+	cat >&2 <<'EOF'
+.go-arch-lint.yml の components に、決めていない形の in: があります。次のどれかに合わせ、in: と同じ行に1つだけ書いてください。
+- モジュールの入り口: modules/<名前>（最後に /** を付けると、中身の規則が効かなくなります）
+- adapter: modules/*/internal/adapter/<controller か repository か gateway>/<名前>/**（モジュールの名前は書かず、* にします）
+- 共通の部品: shared/<名前>（その下には、フォルダを分けられません）
+EOF
+	exit 1
+fi
+
 if ! go-arch-lint check --output-color=false; then
 	cat >&2 <<'EOF'
 

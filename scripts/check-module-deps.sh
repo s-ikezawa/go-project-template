@@ -4,7 +4,7 @@
 #
 # go-arch-lint は、ファイルに書かれたインポートだけを見る。testdata の下のパッケージは調べないのに、Go はインポートできるので、
 # そこを通すと、ほかのモジュールを使えてしまう。ここでは、間接に使うものとテストまで調べる。
-# ほかの OS 用のファイルは、ここでは見えない。そちらは go-arch-lint が見る
+# 使うファイルは OS で変わるので、主な OS のそれぞれについて調べる
 set -euo pipefail
 
 cd "${1:-"$(dirname "${BASH_SOURCE[0]}")/.."}"
@@ -13,31 +13,33 @@ cd "${1:-"$(dirname "${BASH_SOURCE[0]}")/.."}"
 export GOWORK=off
 
 roots=()
-folders=()
 for dir in modules shared; do
 	if [[ -d "$dir" ]]; then
-		folders+=("$dir")
 		roots+=("./$dir/...")
 	fi
 done
 if ((${#roots[@]} == 0)); then exit 0; fi
 
 # リンクを通すと、同じコードが別の名前のパッケージになり、どのモジュールのものか見分けられない
-links=$(find "${folders[@]}" -type l)
+links=$(find . \( -name .git -o -name .claude -o -name node_modules -o -path ./vendor \) -prune -o -type l -print | while IFS= read -r link; do
+	if [[ -d "$link" || "$link" == *.go ]]; then echo "$link"; fi
+done)
 if [[ -n "$links" ]]; then
-	printf '%s\n\n%s\n' "$links" 'modules と shared には、シンボリックリンクを置けません。ほかのモジュールのコードを使えてしまいます。' >&2
+	printf '%s\n\n%s\n' "$links" 'フォルダと Go のファイルには、シンボリックリンクを使えません。ほかのモジュールのコードを使えてしまいます。' >&2
 	exit 1
 fi
 
 module=$(go list -m)
 # -deps は、間接に使うパッケージもすべて出す。その1つずつについて、直接インポートしているものを見る
-deps=$(go list -deps -test -tags integration -f '{{$from := .ImportPath}}{{range .Imports}}{{$from}}{{"\t"}}{{.}}{{"\n"}}{{end}}' "${roots[@]}")
+deps=$(for os in linux darwin windows; do GOOS=$os go list -deps -test -tags integration -f '{{$from := .ImportPath}}{{range .Imports}}{{$from}}{{"\t"}}{{.}}{{"\n"}}{{end}}' "${roots[@]}" || exit; done)
 found=$(awk -F'\t' -v prefix="$module/modules/" '
 	# パッケージの名前から、モジュールの名前を取り出す。モジュールでなければ空
 	function owner(path) {
 		if (index(path, prefix) != 1) return ""
 		path = substr(path, length(prefix) + 1)
-		sub(/[^A-Za-z0-9-].*/, "", path)
+		sub(/[\/ ].*/, "", path)
+		# テストのパッケージは、名前の後ろに付く
+		sub(/(_test|\.test)$/, "", path)
 		return path
 	}
 	{ from = owner($1); to = owner($2) }

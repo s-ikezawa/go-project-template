@@ -26,10 +26,12 @@ allow:
 # 生成コードはここに書かず、components に入れる。.claude には、ほかの作業ツリーが入る
 exclude: [.claude]
 excludeFiles: ['/testdata/']
+# 書ける形は scripts/check-arch.sh が決めている。形が違うと、規則が黙って効かなくなることがある
 components:
   cmd: { in: cmd/** }
   # モジュールを足すときは、入り口を1つずつここと deps に書く。まとめて modules/* のようにすると、
-  # モジュールどうしのインポートを止められない
+  # モジュールどうしのインポートを止められない。
+  # 最後に /** も付けない。中身の domain や usecase まで入り口と見なされ、そのモジュールだけ規則が効かなくなる
   ordering: { in: modules/ordering }
   inventory: { in: modules/inventory }
   # モジュールの中身は、まとめて書ける。ほかのモジュールの internal は、コンパイラーが止める
@@ -44,7 +46,7 @@ components:
   # 道具が生成したコード
   gen: { in: modules/*/internal/gen/** }
   # 業務を知らない共通の部品。業務の型を置く場所にならないように、1つずつ書く
-  httpserver: { in: shared/httpserver/** }
+  httpserver: { in: shared/httpserver }
   vendor: { in: vendor/** }
 # 自分の名前も書く。書かないと、同じフォルダの package x_test から x をインポートできない
 deps:
